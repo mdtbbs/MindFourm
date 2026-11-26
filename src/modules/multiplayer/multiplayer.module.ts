@@ -31,6 +31,7 @@ import { ThirdPartyMultiplayerGuard } from './third-party-multiplayer.guard';
 import { SessionPolicyService } from './session-policy.service';
 import { InvitePolicyService } from './invite-policy.service';
 import { MultiplayerModCatalogService } from './multiplayer-mod-catalog.service';
+import { MultiplayerRelayService } from './multiplayer-relay.service';
 
 @Module({
   imports: [
@@ -48,7 +49,7 @@ import { MultiplayerModCatalogService } from './multiplayer-mod-catalog.service'
     SquadSavesModule,
   ],
   controllers: [MultiplayerV1Controller, RelayInternalV1Controller],
-  providers: [MultiplayerService, MultiplayerModCatalogService, RelayInternalAuthGuard, ThirdPartyMultiplayerGuard, SessionPolicyService, InvitePolicyService],
-  exports: [MultiplayerService],
+  providers: [MultiplayerService, MultiplayerRelayService, MultiplayerModCatalogService, RelayInternalAuthGuard, ThirdPartyMultiplayerGuard, SessionPolicyService, InvitePolicyService],
+  exports: [MultiplayerService, MultiplayerRelayService],
 })
 export class MultiplayerModule {}

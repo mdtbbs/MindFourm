@@ -9,14 +9,9 @@ import {
 import {
   getResourceV2VersionDiff,
   getResourceWorkbenchV2Analysis,
-  getResourceWorkbenchV2ModContents,
-  getResourceWorkbenchV2ModIndex,
   getResourceWorkbenchV2,
   type ResourceWorkbenchV2Analysis,
   type ResourceWorkbenchV2File,
-  type ResourceWorkbenchV2Localization,
-  type ResourceWorkbenchV2ModContent,
-  type ResourceWorkbenchV2Page,
   type ResourceWorkbenchV2Response,
   type ResourceWorkbenchV2Version,
   type ResourceV2VersionDiff,
@@ -30,6 +25,7 @@ import ResourceProfileEditor from './resource-profile-editor';
 import ResourceReleaseForm from './resource-release-form';
 import ResourceCommunityInteractions from './resource-community-interactions';
 import ResourceKindDataWorkspace from './resource-kind-data-workspace';
+import ModWorkbenchPanel from './mod-workbench-panel';
 import SchematicLightEditor from './schematic-light-editor';
 import MapLightEditor from './map-light-editor';
 
@@ -191,101 +187,6 @@ function DetailList({ title, values }: { title: string; values: unknown[] }) {
   return <div><h4 className="mb-2 text-sm font-semibold text-[var(--text)]">{title}</h4><ul className="space-y-2">{shown.map((value, index) => <li key={`${displayDetailsValue(value)}:${index}`} className="break-words rounded-lg bg-[var(--bg-elevated)] p-3 text-sm text-[var(--text-secondary)]">{displayDetailsValue(value)}</li>)}</ul>{values.length > shown.length && <p className="mt-2 text-xs text-[var(--text-muted)]">{values.length - shown.length} …</p>}</div>;
 }
 
-function ModDetails({ data, analysis, publicId, versionPublicId, parserVersion, labels }: { data: Record<string, unknown> | undefined; analysis: ResourceWorkbenchV2Analysis | null; publicId: string; versionPublicId: string | null; parserVersion: string | null; labels: Record<string, string> }) {
-  const versionRef = useRef(versionPublicId);
-  versionRef.current = versionPublicId;
-  const [contents, setContents] = useState<ResourceWorkbenchV2ModContent[]>([]);
-  const [localizations, setLocalizations] = useState<ResourceWorkbenchV2Localization[]>([]);
-  const [contentPagination, setContentPagination] = useState<ResourceWorkbenchV2Page<ResourceWorkbenchV2ModContent>['pagination']>({ next_cursor: null, has_more: false });
-  const [indexLoading, setIndexLoading] = useState(Boolean(versionPublicId));
-  const [loadingMore, setLoadingMore] = useState(false);
-  const [indexError, setIndexError] = useState('');
-  const modId = displayValue(data?.mod_id);
-  const version = displayValue(data?.version);
-  const gameVersions = Array.isArray(data?.game_versions) ? data.game_versions.filter((item): item is string => typeof item === 'string') : [];
-  const dependencies = Array.isArray(data?.dependencies) ? data.dependencies : [];
-  const analysisData = analysis?.data || null;
-  const manifest = recordValue(analysisData?.manifest);
-
-  useEffect(() => {
-    if (!versionPublicId) {
-      setContents([]);
-      setLocalizations([]);
-      setContentPagination({ next_cursor: null, has_more: false });
-      setIndexLoading(false);
-      setLoadingMore(false);
-      setIndexError('');
-      return;
-    }
-    const controller = new AbortController();
-    setIndexLoading(true);
-    setLoadingMore(false);
-    setIndexError('');
-    void getResourceWorkbenchV2ModIndex(publicId, versionPublicId, { signal: controller.signal })
-      .then((result) => {
-        setContents(result.contents.items);
-        setLocalizations(result.localizations.items);
-        setContentPagination(result.contents.pagination);
-      })
-      .catch((caught) => {
-        if (!controller.signal.aborted) setIndexError(caught instanceof Error ? caught.message : labels.indexLoadFailed);
-      })
-      .finally(() => { if (!controller.signal.aborted) setIndexLoading(false); });
-    return () => controller.abort();
-  }, [labels.indexLoadFailed, publicId, versionPublicId]);
-
-  const loadMoreContent = async () => {
-    if (!versionPublicId || !contentPagination.next_cursor || loadingMore) return;
-    const requestedVersion = versionPublicId;
-    setLoadingMore(true);
-    setIndexError('');
-    try {
-      const page = await getResourceWorkbenchV2ModContents(publicId, requestedVersion, contentPagination.next_cursor);
-      if (versionRef.current !== requestedVersion) return;
-      setContents((current) => [...current, ...page.items]);
-      setContentPagination(page.pagination);
-    } catch (caught) {
-      if (versionRef.current === requestedVersion) setIndexError(caught instanceof Error ? caught.message : labels.indexLoadFailed);
-    } finally {
-      if (versionRef.current === requestedVersion) setLoadingMore(false);
-    }
-  };
-
-  return <FoldCard title={labels.modDetails} open>
-    {!data ? <EmptyState>{labels.modEmpty}</EmptyState> : <div className="space-y-4">
-      <div className="flex flex-wrap gap-2 text-xs"><span className="rounded-full bg-[var(--bg-elevated)] px-2.5 py-1">{labels.parser}: {parserVersion || labels.unknown}</span></div>
-      <dl className="grid gap-3 sm:grid-cols-2">
-        <div><dt className="text-xs text-[var(--text-muted)]">{labels.modId}</dt><dd className="mt-1 break-all text-sm text-[var(--text)]">{modId || labels.unknown}</dd></div>
-        <div><dt className="text-xs text-[var(--text-muted)]">{labels.version}</dt><dd className="mt-1 text-sm text-[var(--text)]">{version || labels.unknown}</dd></div>
-        <div className="sm:col-span-2"><dt className="text-xs text-[var(--text-muted)]">{labels.gameVersions}</dt><dd className="mt-1 flex flex-wrap gap-1.5">{gameVersions.length ? gameVersions.map((item) => <span key={item} className="rounded bg-[var(--bg-elevated)] px-2 py-1 text-xs">{item}</span>) : <span className="text-sm text-[var(--text-muted)]">{labels.unknown}</span>}</dd></div>
-      </dl>
-      <div><h4 className="text-xs font-semibold text-[var(--text-muted)]">{labels.dependencies}</h4>{dependencies.length ? <ul className="mt-2 space-y-1">{dependencies.map((item, index) => {
-        const dependency = isRecord(item) ? item : null;
-        const name = displayValue(dependency?.name) || displayValue(dependency?.mod_id) || displayValue(dependency?.id) || (typeof item === 'string' ? item : '');
-        const constraint = displayValue(dependency?.version) || displayValue(dependency?.version_constraint);
-        return <li key={`${name}:${index}`} className="break-all rounded bg-[var(--bg-elevated)] px-3 py-2 text-sm text-[var(--text)]">{name || labels.unknown}{constraint && <span className="ml-2 font-mono text-xs text-[var(--text-muted)]">{constraint}</span>}</li>;
-      })}</ul> : <EmptyState>{labels.noDependencies}</EmptyState>}</div>
-      {analysisData && <div className="space-y-3 border-t border-[var(--border)] pt-4">
-        <h4 className="text-sm font-semibold text-[var(--text)]">{labels.modAnalysisDetails}</h4>
-        <dl className="grid gap-2 sm:grid-cols-2">
-          <div className="rounded-lg bg-[var(--bg-elevated)] p-3"><dt className="text-xs text-[var(--text-muted)]">{labels.indexedContentCount}</dt><dd className="mt-1 text-sm text-[var(--text)]">{displayValue(analysisData.indexed_content_count) || '0'}</dd></div>
-          <div className="rounded-lg bg-[var(--bg-elevated)] p-3"><dt className="text-xs text-[var(--text-muted)]">{labels.localizationCount}</dt><dd className="mt-1 text-sm text-[var(--text)]">{displayValue(analysisData.localization_count) || '0'}</dd></div>
-        </dl>
-        {manifest && <SummaryRows value={manifest} />}
-      </div>}
-      <div className="space-y-4 border-t border-[var(--border)] pt-4">
-        <h4 className="text-sm font-semibold text-[var(--text)]">{labels.modContentIndex}</h4>
-        {indexLoading ? <div role="status" className="text-sm text-[var(--text-muted)]">{labels.indexLoading}</div>
-          : indexError ? <div role="alert" className="rounded-lg border border-red-500/30 bg-red-500/5 p-3 text-sm text-red-700 dark:text-red-300">{labels.indexLoadFailed}: {indexError}</div>
-            : <>
-              <div><h5 className="text-xs font-semibold text-[var(--text-muted)]">{labels.indexedContentCount}</h5>{contents.length ? <ul className="mt-2 space-y-2">{contents.map((item) => <li key={item.public_id} className="rounded-lg bg-[var(--bg-elevated)] p-3"><div className="flex flex-wrap items-center gap-2"><span className="rounded-full bg-[var(--bg-card)] px-2 py-1 text-[11px]">{item.content_type}</span><span className="break-all text-sm font-medium text-[var(--text)]">{item.display_name || item.internal_name}</span>{item.display_name && item.display_name !== item.internal_name && <code className="break-all text-xs text-[var(--text-muted)]">{item.internal_name}</code>}</div>{item.description && <p className="mt-2 whitespace-pre-wrap break-words text-xs text-[var(--text-secondary)]">{item.description}</p>}</li>)}</ul> : <EmptyState>{labels.noIndexedContent}</EmptyState>}{contentPagination.has_more && <button type="button" disabled={loadingMore} onClick={() => void loadMoreContent()} className="mt-3 inline-flex min-h-10 items-center justify-center rounded-lg border border-[var(--border)] px-3 text-sm text-[var(--primary-text)] disabled:opacity-60">{loadingMore ? labels.loadingMore : labels.loadMoreContent}</button>}</div>
-              <div><h5 className="text-xs font-semibold text-[var(--text-muted)]">{labels.localizationCoverage}</h5>{localizations.length ? <ul className="mt-2 grid gap-2 sm:grid-cols-2">{localizations.map((item) => <li key={item.locale} className="rounded-lg bg-[var(--bg-elevated)] p-3"><div className="flex items-center justify-between gap-2"><span className="font-mono text-sm text-[var(--text)]">{item.locale}</span><span className="text-sm font-semibold tabular-nums text-[var(--text)]">{item.percentage}%</span></div><p className="mt-1 text-xs text-[var(--text-muted)]">{item.translated_count} / {item.total_count} {labels.translatedKeys}</p>{item.missing_keys.length > 0 && <details className="mt-2"><summary className="cursor-pointer text-xs text-[var(--primary-text)]">{labels.missingKeys} ({item.missing_keys.length})</summary><ul className="mt-2 space-y-1">{item.missing_keys.slice(0, 12).map((key) => <li key={key} className="break-all font-mono text-[11px] text-[var(--text-muted)]">{key}</li>)}</ul></details>}</li>)}</ul> : <EmptyState>{labels.noLocalizationCoverage}</EmptyState>}</div>
-            </>}
-      </div>
-    </div>}
-  </FoldCard>;
-}
-
 function ResourceFacts({ workbench, analysis, versionPublicId, labels }: { workbench: ResourceWorkbenchV2Response; analysis: ResourceWorkbenchV2Analysis | null; versionPublicId: string | null; labels: Record<string, string> }) {
   const { resource } = workbench;
   const metadata = resource.metadata;
@@ -293,7 +194,7 @@ function ResourceFacts({ workbench, analysis, versionPublicId, labels }: { workb
   const schematic = metadata?.schematic;
   const mod = metadata?.mod;
   if (resource.resource_kind === 'mod') {
-    return <ModDetails data={mod as Record<string, unknown> | undefined} analysis={analysis} publicId={resource.public_id} versionPublicId={versionPublicId} parserVersion={resource.renderer?.parser_version || null} labels={labels} />;
+    return <ModWorkbenchPanel data={mod as Record<string, unknown> | undefined} analysis={analysis} publicId={resource.public_id} versionPublicId={versionPublicId} parserVersion={resource.renderer?.parser_version || null} labels={labels} />;
   }
   const data = resource.resource_kind === 'map' ? map : resource.resource_kind === 'schematic' ? schematic : undefined;
   if (!data) return <FoldCard title={labels.parserDetails}><EmptyState>{labels.detailsEmpty}</EmptyState></FoldCard>;

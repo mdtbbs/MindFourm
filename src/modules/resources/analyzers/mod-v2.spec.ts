@@ -1,4 +1,4 @@
-import { analyzeModArchive, applyModAuthorOverrides, ModUploadValidationError, parseModManifestText } from './mod-package-parser';
+import { analyzeModArchive, applyModAuthorOverrides, ModUploadValidationError, parseModManifestText, validateModManifest } from './mod-package-parser';
 import { diffModContent, diffModVersion } from './mod-content-diff';
 import { resolveModDependencies } from './mod-dependency-resolver';
 import { parseProperties, summarizeLocalizations } from './mod-localization';
@@ -146,5 +146,61 @@ describe('Resource Center V2 Mod analyzer primitives', () => {
     expect(summarizeLocalizations('a=One\nb=Two\n', { 'zh-CN': 'a=一\n' })).toEqual([
       { locale: 'zh-CN', translated: 1, total: 2, percentage: 50, missing_keys: ['b'] },
     ]);
+  });
+
+  it('parses multiline HJSON manifests, standard Mindustry fields, and .hjson content definitions', () => {
+    const hjson = `
+      /* 顶部块注释 */
+      name: advanced-mod
+      displayName: Advanced Mod
+      subtitle: "Industrial expansion"
+      author: Builder
+      version: 2.1.0
+      minGameVersion: 146
+      repo: mindustry-community/advanced-mod
+      hidden: true
+      java: true
+      description: '''
+      Line one of description
+      Line two of description
+      '''
+      dependencies: [
+        base-lib // 行尾注释
+        extra-ui
+      ]
+      softDependencies: [
+        optional-helper
+      ]
+    `;
+    const archive = makeStoredZip({
+      'mod.hjson': hjson,
+      'content/blocks/turrets/plasma-cannon.hjson': 'localizedName: Plasma Cannon\nhealth: 1200\ndescription: High energy turret\n',
+      'content/status/overclocked.hjson': 'name: overclocked\nlocalizedName: Overclocked\n',
+    });
+
+    const result = analyzeModArchive(archive);
+    expect(result.manifest_format).toBe('hjson');
+    expect(result.manifest).toMatchObject({
+      name: 'advanced-mod',
+      displayName: 'Advanced Mod',
+      subtitle: 'Industrial expansion',
+      repo: 'mindustry-community/advanced-mod',
+      hidden: true,
+      java: true,
+      description: 'Line one of description\nLine two of description',
+    });
+    expect(result.manifest.dependencies).toEqual([
+      { mod_id: 'base-lib', kind: 'required', version_constraint: null },
+      { mod_id: 'extra-ui', kind: 'required', version_constraint: null },
+      { mod_id: 'optional-helper', kind: 'optional', version_constraint: null },
+    ]);
+    expect(result.content).toEqual(expect.arrayContaining([
+      expect.objectContaining({ content_type: 'block', internal_name: 'plasma-cannon', display_name: 'Plasma Cannon' }),
+      expect.objectContaining({ content_type: 'status', internal_name: 'overclocked', display_name: 'Overclocked' }),
+    ]));
+
+    const findings = validateModManifest(result.manifest);
+    expect(findings.some((item) => item.code === 'mod_client_only_hidden')).toBe(true);
+    expect(findings.some((item) => item.code === 'mod_repo_invalid')).toBe(false);
   });
 });

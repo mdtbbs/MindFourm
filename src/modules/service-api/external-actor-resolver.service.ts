@@ -21,6 +21,54 @@ export class ExternalActorResolverService {
     private siteConfig?: SiteConfigService,
   ) {}
 
+  async findPublicUserById(id: number): Promise<User | null> {
+    return this.userRepository.findOne({
+      where: { id },
+      select: {
+        id: true,
+        mindauth_id: true,
+        username: true,
+        role: true,
+        avatar_url: true,
+        bio: true,
+        total_points: true,
+        created_at: true,
+      },
+    });
+  }
+
+  /**
+   * 供内部 service-api 解析可写用户：要求且仅允许提供一个账号标识，并校验邮箱/手机验证策略。
+   */
+  async resolveServiceWritableUser(selector: ExternalActorSelector): Promise<User> {
+    const selectors = [
+      selector.user_id !== undefined,
+      selector.mindauth_id !== undefined,
+      selector.username !== undefined && selector.username.trim() !== '',
+    ].filter(Boolean);
+
+    if (selectors.length !== 1) {
+      throw new BadRequestException('必须且只能提供 user_id、mindauth_id、username 其中一个账号标识');
+    }
+
+    const user = await this.findUser(this.normalizeSelector(selector));
+    if (!user) {
+      throw new NotFoundException('指定账号不存在');
+    }
+
+    if ((this.siteConfig?.current.verification.requireEmail ?? true) && !user.email_verified) {
+      throw new ForbiddenException({ code: 'EMAIL_VERIFICATION_REQUIRED', message: 'Verify your email address before continuing.' });
+    }
+    if ((this.siteConfig?.current.verification.requirePhoneForWrites ?? true) && !user.phone_verified) {
+      throw new ForbiddenException({
+        code: 'PHONE_VERIFICATION_REQUIRED',
+        message: 'Verify your phone number before continuing.',
+      });
+    }
+
+    return user;
+  }
+
   async resolveWritableActor(
     selector: ExternalActorSelector,
     apiKey: ExternalApiKeyContext,

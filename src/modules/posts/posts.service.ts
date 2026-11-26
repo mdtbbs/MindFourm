@@ -49,6 +49,7 @@ import {
 } from '@common/utils/constants';
 import { generateSlug, makeUniqueSlug } from '@common/utils/url-slug.util';
 import { PostActor, isStaffActor } from './post-actor.util';
+import { PostModerationService } from './post-moderation.service';
 import { ContentSafetyService } from '../content-safety/content-safety.service';
 import { normalizePostTitle } from '@common/utils/post-title.util';
 import { CustomEmojisService } from '../custom-emojis/custom-emojis.service';
@@ -87,7 +88,23 @@ export class PostsService {
     @Optional() private attachmentsService?: AttachmentsService,
     @Optional() private events?: EventsService,
     @Optional() private timelapseRefs?: TimelapseRefsService,
+    @Optional() private postModerationService?: PostModerationService,
   ) {}
+
+  private moderationService(): PostModerationService {
+    if (!this.postModerationService) {
+      this.postModerationService = new PostModerationService(
+        this.postRepository,
+        this.categoryRepository,
+        this.dataSource,
+        this.redisService,
+        this.eventBus,
+        this.notificationsService,
+        this.timelapseRefs,
+      );
+    }
+    return this.postModerationService;
+  }
 
   onModuleInit(): void {
     this.events?.register('ForumPostPublished', async event => this.deliverPublishedPostEffects(event));
@@ -988,241 +1005,40 @@ export class PostsService {
     return { available: true };
   }
 
-  /**
-   * Soft delete a post
-   */
   async softDelete(id: number, userId: number, userRole: string): Promise<void> {
-    const post = await this.postRepository.findOne({
-      where: { id },
-      relations: ['user'],
-    });
-
-    if (!post) {
-      throw new NotFoundException('帖子不存在');
-    }
-
-    // Check ownership or admin/moderator permission
-    const isOwner = post.user_id === userId;
-    const canDeleteAny = userRole === 'admin' || userRole === 'moderator';
-
-    if (!isOwner && !canDeleteAny) {
-      throw new ForbiddenException('无权限删除此帖子');
-    }
-
-    // Execute "before" hook
-    await this.eventBus.execute('post.delete', { post, userId });
-
-    // 帖子删除与引用释放必须同事务，否则战报会永久绑定一个已不存在的帖子。
-    await this.dataSource.transaction(async (manager) => {
-      await manager.softDelete(Post, id);
-      await this.timelapseRefs?.removePostRefs(manager, id);
-    });
-
-    // Invalidate cache
-    await this.invalidatePostCache(id);
-
-    // Execute "after" hook
-    this.eventBus.execute('post.deleted', { post, userId }).catch((err) =>
-      console.error('post.deleted hook error:', err),
-    );
+    return this.moderationService().softDelete(id, userId, userRole);
   }
 
-  /**
-   * Permanently delete a post (admin only)
-   */
   async hardDelete(id: number): Promise<void> {
-    const post = await this.postRepository.findOne({
-      where: { id },
-    });
-
-    if (!post) {
-      throw new NotFoundException('帖子不存在');
-    }
-
-    await this.dataSource.transaction(async (manager) => {
-      // Remove associated tags
-      await manager.delete(PostTag, { post_id: id });
-      await manager.delete(Post, id);
-      await this.timelapseRefs?.removePostRefs(manager, id);
-    });
-
-    // Invalidate cache
-    await this.invalidatePostCache(id);
+    return this.moderationService().hardDelete(id);
   }
 
-  /**
-   * Increment view count
-   */
   async incrementViewCount(id: number): Promise<void> {
-    // Use Redis for rate limiting view count increments
-    const cacheKey = `post_view:${id}`;
-    const viewed = await this.redisService.get(cacheKey);
-
-    if (!viewed) {
-      await this.postRepository.increment({ id }, 'view_count', 1);
-      // Set a short TTL to prevent rapid increments
-      await this.redisService.set(cacheKey, '1', 60);
-    }
+    return this.moderationService().incrementViewCount(id);
   }
 
-  /**
-   * Pin or unpin a post
-   */
   async pin(id: number, isPinned: number): Promise<Post> {
-    await this.postRepository.update(id, { is_pinned: isPinned });
-
-    // Invalidate cache
-    await this.invalidatePostCache(id);
-
-    const post = await this.postRepository.findOne({
-      where: { id },
-      relations: ['user', 'category'],
-    });
-
-    if (!post) {
-      throw new NotFoundException('帖子不存在');
-    }
-
-    return post;
+    return this.moderationService().pin(id, isPinned);
   }
 
-  /**
-   * Open or close a post to new replies.
-   *
-   * The role is re-checked here even though `PUT /api/posts/:id/lock` is already
-   * behind `@Roles('moderator', 'admin')`: the guard protects the route, not the
-   * method, and this is the only place that decides who may change a lock.
-   */
   async setLocked(
     postId: number,
     locked: boolean,
     actor: PostActor,
   ): Promise<{ id: number; is_locked: boolean }> {
-    if (!isStaffActor(actor)) {
-      throw new ForbiddenException('无权限锁定或解锁帖子');
-    }
-
-    const post = await this.postRepository.findOne({
-      where: { id: postId },
-      select: { id: true },
-    });
-    if (!post) {
-      throw new NotFoundException('帖子不存在');
-    }
-
-    await this.postRepository.update(postId, { is_locked: locked ? 1 : 0 });
-
-    // After the write, for the same reason as in `create`: invalidating first lets a
-    // concurrent reader re-cache the pre-lock row for the whole TTL, which would keep
-    // serving `is_locked: false` while the service is already rejecting replies.
-    await this.invalidatePostCache(postId);
-
-    // Just the flag, rather than the reloaded entity that `pin` and `move` return: those
-    // are eagerly joined to `user`, so they ship the author's email and notification
-    // preferences to the caller. There is nothing here the client needs beyond the new
-    // state.
-    return { id: postId, is_locked: locked };
+    return this.moderationService().setLocked(postId, locked, actor);
   }
 
-  /**
-   * Mark one of a post's replies as the accepted answer, or clear the mark.
-   *
-   * Read and write share a transaction so the reply cannot be deleted between the
-   * check that it belongs to this post and the update that points at it.
-   */
   async setBestReply(
     postId: number,
     replyId: number | null,
     actor: PostActor,
   ): Promise<{ id: number; best_reply_id: number | null }> {
-    const markedReply = await this.dataSource.transaction(async (manager) => {
-      const post = await manager.findOne(Post, {
-        where: { id: postId },
-        select: { id: true, user_id: true, best_reply_id: true },
-      });
-      if (!post) {
-        throw new NotFoundException('帖子不存在');
-      }
-
-      // The author picks the answer to their own question; moderators can correct an
-      // abandoned or abused thread.
-      if (post.user_id !== actor.id && !isStaffActor(actor)) {
-        throw new ForbiddenException('只有帖子作者或管理组可以设置最佳答案');
-      }
-
-      let reply: Reply | null = null;
-      if (replyId !== null) {
-        // `post_id` is part of the lookup rather than checked afterwards, so a reply
-        // from another thread simply does not resolve — otherwise any visible reply id
-        // in the forum could be pinned to any post. The status filter keeps a pending
-        // or deleted reply from being promoted to the top of the page.
-        reply = await manager.findOne(Reply, {
-          where: {
-            id: replyId,
-            post_id: postId,
-            status: In(VISIBLE_REPLY_STATUSES),
-          },
-          select: { id: true, user_id: true, content: true },
-        });
-        if (!reply) {
-          throw new BadRequestException('该回复不存在或不属于此帖子');
-        }
-      }
-
-      await manager.update(Post, postId, { best_reply_id: replyId });
-
-      return reply;
-    });
-
-    await this.invalidatePostCache(postId);
-
-    // Post-commit and best-effort: the mark is already durable, and failing the
-    // request over a notification would tell the caller their change did not apply.
-    // Marking your own reply notifies nobody — including an author accepting their own
-    // answer, and a moderator accepting one they wrote themselves.
-    if (markedReply && markedReply.user_id !== actor.id) {
-      this.notificationsService.create({
-        user_id: markedReply.user_id,
-        type: NOTIFICATION_TYPES.best_answer,
-        actor_id: actor.id,
-        post_id: postId,
-        reply_id: markedReply.id,
-        content: markedReply.content,
-      }).catch((err) =>
-        console.error('best answer notification error:', err),
-      );
-    }
-
-    return { id: postId, best_reply_id: replyId };
+    return this.moderationService().setBestReply(postId, replyId, actor);
   }
 
-  /**
-   * Move a post to a different category
-   */
   async move(id: number, categoryId: number): Promise<Post> {
-    const category = await this.categoryRepository.findOne({
-      where: { id: categoryId },
-    });
-
-    if (!category) {
-      throw new BadRequestException('分类不存在');
-    }
-
-    await this.postRepository.update(id, { category_id: categoryId });
-
-    // Invalidate cache
-    await this.invalidatePostCache(id);
-
-    const post = await this.postRepository.findOne({
-      where: { id },
-      relations: ['user', 'category'],
-    });
-
-    if (!post) {
-      throw new NotFoundException('帖子不存在');
-    }
-
-    return post;
+    return this.moderationService().move(id, categoryId);
   }
 
   /**

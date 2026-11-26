@@ -7,6 +7,7 @@ import { ServiceApiModule } from '../service-api/service-api.module';
 import { PresenceService } from './presence.service';
 import { ExternalPresenceController } from './external-presence.controller';
 import { ExternalNotificationsController } from './external-notifications.controller';
+import { ExternalNotificationsService } from './external-notifications.service';
 import { PresenceController } from './presence.controller';
 import { StaffPresenceService } from './staff-presence.service';
 import { PresenceConnectionsService } from './presence-connections.service';
@@ -29,7 +30,7 @@ import { PresencePolicyService } from './presence-policy.service';
     SettingsModule,
   ],
   controllers: [PresenceController, ExternalPresenceController, ExternalNotificationsController, PresenceV1Controller, SocialFriendsPresenceV1Controller],
-  providers: [PresenceService, StaffPresenceService, PresenceConnectionsService, PresencePolicyService],
+  providers: [PresenceService, StaffPresenceService, PresenceConnectionsService, PresencePolicyService, ExternalNotificationsService],
   exports: [PresenceService, PresenceConnectionsService],
 })
 export class PresenceModule {}

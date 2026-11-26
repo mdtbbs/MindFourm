@@ -1,14 +1,19 @@
-# Interface translation coverage
+# 界面多语言覆盖现状
 
-Mindustry Club supports English, Russian, Japanese, and Simplified Chinese. Its user-facing discussion create/edit, reply, resource submit/edit/comments, attachment upload, feedback, bookmarks, submitted-resource management, blocked-user settings, challenge, account, and common community workflows use locale catalogs. The locale switcher and server preference resolution expose all four locales.
+Mindustry Club 支持英文（`en`）、俄文（`ru`）、日文（`ja`）与简体中文（`zh-CN`）。语言切换器与服务端语言偏好解析已完整暴露四种语言。
 
-## Remaining untranslated surfaces
+## 已完成本地化的范围
 
-- The MDTBBS administration console’s page bodies, especially user management, moderation, categories, resource review, and system settings.
-- MDTBBS-only phone verification, LanLink, EasyManager, and server-application management screens.
-- Several public/server-rendered surfaces still use Simplified Chinese copy: the Club home page, some post/resource detail and history states, groups, leaderboard, legal/about/links pages, and error/loading states.
-- Friend management and other legacy account pages that are not enabled for the Club profile.
-- Older backend validation messages that return prose rather than a stable API error code.
-- User-created names and descriptions, which remain in the language their authors entered.
+- 导航外壳、全局头部/侧栏与国际站（Club）可达的公开页面。
+- 讨论发帖/编辑/回复、资源投稿/编辑/评论、资源卡片/详情/画廊/推荐位、资源工作台与编辑器工具。
+- 好友与 LanLink、附件上传、反馈、收藏、我的资源管理、屏蔽用户设置、挑战验证与常见账号/社区流程。
+- Public V1 稳定错误码的英文公开文案与多语言错误目录。
 
-The remaining administration/integration pages are domestic MDTBBS operations or low-frequency surfaces; user-provided titles, reasons, descriptions, and category names are intentionally kept in their author-entered language. New stable API errors should be localized by code in the frontend catalogs.
+## 仍未本地化的范围
+
+- MDTBBS 管理后台页面正文（尤其是用户管理、内容审核、分类、资源审核与系统设置）。
+- 仅限 MDTBBS 国内站启用的手机验证、EasyManager 与服务器申请管理界面。
+- 少量旧版后端校验接口直接返回的中文自然语言文案（未映射为稳定错误码的部分）。
+- 用户自行输入的标题、描述、分类名与审核理由（按设计保留作者原始语言）。
+
+其余管理后台与国内运营页面属于低频或区域专属界面；新增稳定 API 错误码须继续按 code 接入前端多语言目录。

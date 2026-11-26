@@ -31,7 +31,8 @@ import { AdminNotificationsService } from '../admin-notifications/admin-notifica
 import { NotificationsService } from '../notifications/notifications.service';
 import { MflClientService } from './mfl-client.service';
 import { ResourceCategoryService } from './resource-categories.service';
-import { isValidRating, ratingAggregateDelta, validateResourceSort } from './resource-rating.util';
+import { validateResourceSort } from './resource-rating.util';
+import { ResourceRatingService } from './resource-rating.service';
 import { mergeResourceMetadata, normalizeResourceMetadata } from './resource-detail.util';
 import { ResourceStorageService } from './resource-storage.service';
 import { ResourceStorageClientService } from './resource-storage-client.service';
@@ -151,7 +152,18 @@ export class ResourcesService {
     @Optional() private resClient?: ResourceStorageClientService,
     @Optional() private dependencyRead?: ResourceDependencyReadService,
     @Optional() private logicIndex?: SchematicLogicIndexService,
+    @Optional() private resourceRatingService?: ResourceRatingService,
   ) {}
+
+  private ratingsService(): ResourceRatingService {
+    if (!this.resourceRatingService) {
+      this.resourceRatingService = new ResourceRatingService(
+        this.ratingRepository,
+        this.dataSource,
+      );
+    }
+    return this.resourceRatingService;
+  }
 
   private emptyContentRisk(): ContentRisk {
     return { score: 0, rules: [], mustReview: false };
@@ -3268,131 +3280,18 @@ export class ResourcesService {
     });
   }
 
-  /**
-   * Upsert a user's rating for a resource.
-   * Creates or updates the rating and maintains denormalized aggregates.
-   */
   async upsertRating(resourceId: number, userId: number, rating: number): Promise<any> {
-    if (!isValidRating(rating)) {
-      throw new BadRequestException('评分必须是 1 到 5 的整数');
-    }
-
-    return this.dataSource.transaction(async (manager) => {
-      const resource = await manager.findOne(Resource, { where: { id: resourceId } });
-      if (!resource) {
-        throw new NotFoundException('资源不存在');
-      }
-
-      // Locking the caller's own rating row (there is a unique index on
-      // resource_id+user_id) serialises concurrent submissions from the same user,
-      // so `oldRating` cannot go stale between here and the aggregate update.
-      const existingRating = await manager.findOne(ResourceRating, {
-        where: { resource_id: resourceId, user_id: userId },
-        lock: { mode: 'pessimistic_write' },
-      });
-
-      const oldRating = existingRating?.rating ?? null;
-
-      if (existingRating) {
-        await manager.update(ResourceRating, existingRating.id, { rating });
-      } else {
-        await manager.save(
-          ResourceRating,
-          manager.create(ResourceRating, {
-            resource_id: resourceId,
-            user_id: userId,
-            rating,
-          }),
-        );
-      }
-
-      await this.applyRatingDelta(manager, resourceId, oldRating, rating);
-
-      const updatedResource = await manager.findOne(Resource, {
-        where: { id: resourceId },
-        relations: ['user', 'category'],
-      });
-
-      return this.normalizeOneResource(updatedResource!);
-    });
+    const updatedResource = await this.ratingsService().upsertRating(resourceId, userId, rating);
+    return this.normalizeOneResource(updatedResource);
   }
 
-  /**
-   * Delete a user's rating for a resource.
-   */
   async deleteRating(resourceId: number, userId: number): Promise<any> {
-    return this.dataSource.transaction(async (manager) => {
-      const resource = await manager.findOne(Resource, { where: { id: resourceId } });
-      if (!resource) {
-        throw new NotFoundException('资源不存在');
-      }
-
-      const existingRating = await manager.findOne(ResourceRating, {
-        where: { resource_id: resourceId, user_id: userId },
-        lock: { mode: 'pessimistic_write' },
-      });
-
-      if (!existingRating) {
-        throw new NotFoundException('未找到评分记录');
-      }
-
-      await manager.delete(ResourceRating, existingRating.id);
-
-      await this.applyRatingDelta(manager, resourceId, existingRating.rating, null);
-
-      const updatedResource = await manager.findOne(Resource, {
-        where: { id: resourceId },
-        relations: ['user', 'category'],
-      });
-
-      return this.normalizeOneResource(updatedResource!);
-    });
+    const updatedResource = await this.ratingsService().deleteRating(resourceId, userId);
+    return this.normalizeOneResource(updatedResource);
   }
 
-  /**
-   * Apply a rating change to the denormalized aggregates in a single statement.
-   *
-   * The counters are shifted by a delta rather than overwritten with values
-   * computed in JS from an earlier SELECT: two users rating a resource at the same
-   * time both read the same `rating_count`/`rating_sum` and the second write
-   * silently discarded the first, corrupting the aggregate for good.
-   *
-   * `rating_average` is derived in the same statement — MySQL evaluates SET
-   * expressions left to right and later ones see the already-updated columns.
-   * GREATEST(..., 0) keeps a replayed delete from pushing the counters negative.
-   */
-  private async applyRatingDelta(
-    manager: EntityManager,
-    resourceId: number,
-    oldRating: number | null,
-    newRating: number | null,
-  ): Promise<void> {
-    const { countDelta, sumDelta } = ratingAggregateDelta(oldRating, newRating);
-    if (countDelta === 0 && sumDelta === 0) {
-      return;
-    }
-
-    await manager.query(
-      `UPDATE resources
-          SET rating_count = GREATEST(rating_count + ?, 0),
-              rating_sum = GREATEST(rating_sum + ?, 0),
-              rating_average = CASE WHEN rating_count > 0
-                                    THEN ROUND(rating_sum / rating_count, 2)
-                                    ELSE 0 END
-        WHERE id = ?`,
-      [countDelta, sumDelta, resourceId],
-    );
-  }
-
-  /**
-   * Get a user's rating for a resource.
-   */
   async getUserRating(resourceId: number, userId: number): Promise<number | null> {
-    const rating = await this.ratingRepository.findOne({
-      where: { resource_id: resourceId, user_id: userId },
-    });
-
-    return rating?.rating ?? null;
+    return this.ratingsService().getUserRating(resourceId, userId);
   }
 
   async getHotResources(limit: number = 10): Promise<any[]> {

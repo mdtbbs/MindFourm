@@ -19,9 +19,15 @@ type ZipEntry = { name: string; flags: number; method: number; crc: number; comp
 export type ModManifest = {
   name: string | null;
   displayName: string | null;
+  subtitle?: string | null;
   author: string | null;
   version: string | null;
   minGameVersion: string | null;
+  repo?: string | null;
+  hidden?: boolean;
+  java?: boolean;
+  keepScripts?: boolean;
+  pregenerated?: boolean;
   dependencies: Array<{ mod_id: string; kind: 'required' | 'optional' | 'incompatible' | 'embedded'; version_constraint: string | null }>;
   description: string | null;
   icon: string | null;
@@ -180,7 +186,7 @@ export function readModArchiveMetadataEntries(buffer: Buffer): Map<string, Buffe
   result.archiveFiles = [];
   result.archiveFileCount = entries.length;
   const relevant = (name: string) => /(^|\/)(mod\.(json|hjson)|META-INF\/MANIFEST\.MF)$/i.test(name)
-    || /^content\/(blocks?|items?|liquids?|units?|planets?|technodes?)\/[^/]+\.json$/i.test(name)
+    || /^content\/(blocks?|items?|liquids?|units?|planets?|technodes?|tech|status|weathers?|sectors?)\/.+\.(json|hjson)$/i.test(name)
     || /^bundles\/[^/]+\.properties$/i.test(name)
     || name.endsWith('.class');
   for (const entry of entries) {
@@ -199,20 +205,214 @@ export function readModArchiveMetadataEntries(buffer: Buffer): Map<string, Buffe
   return result;
 }
 
+function stripInlineComment(raw: string): string {
+  let inSingle = false;
+  let inDouble = false;
+  let escaped = false;
+  for (let i = 0; i < raw.length; i += 1) {
+    const ch = raw[i];
+    if (escaped) {
+      escaped = false;
+      continue;
+    }
+    if (ch === '\\') {
+      escaped = true;
+      continue;
+    }
+    if (ch === "'" && !inDouble) {
+      inSingle = !inSingle;
+      continue;
+    }
+    if (ch === '"' && !inSingle) {
+      inDouble = !inDouble;
+      continue;
+    }
+    if (!inSingle && !inDouble) {
+      if (ch === '#' && (i === 0 || /\s/.test(raw[i - 1]))) return raw.slice(0, i).trim();
+      if (ch === '/' && raw[i + 1] === '/' && (i === 0 || /\s/.test(raw[i - 1]))) return raw.slice(0, i).trim();
+    }
+  }
+  return raw.trim();
+}
+
+function stripBlockComments(text: string): string {
+  let out = '';
+  let inSingle = false;
+  let inDouble = false;
+  let inTriple = false;
+  let escaped = false;
+  for (let i = 0; i < text.length; i += 1) {
+    const ch = text[i];
+    if (inTriple) {
+      if (text.slice(i, i + 3) === "'''") {
+        out += "'''";
+        i += 2;
+        inTriple = false;
+      } else {
+        out += ch;
+      }
+      continue;
+    }
+    if (escaped) {
+      out += ch;
+      escaped = false;
+      continue;
+    }
+    if (ch === '\\' && (inSingle || inDouble)) {
+      out += ch;
+      escaped = true;
+      continue;
+    }
+    if (!inSingle && !inDouble && text.slice(i, i + 3) === "'''") {
+      out += "'''";
+      i += 2;
+      inTriple = true;
+      continue;
+    }
+    if (ch === "'" && !inDouble) {
+      inSingle = !inSingle;
+      out += ch;
+      continue;
+    }
+    if (ch === '"' && !inSingle) {
+      inDouble = !inDouble;
+      out += ch;
+      continue;
+    }
+    if (!inSingle && !inDouble && ch === '/' && text[i + 1] === '*') {
+      const end = text.indexOf('*/', i + 2);
+      if (end === -1) break;
+      i = end + 1;
+      continue;
+    }
+    out += ch;
+  }
+  return out;
+}
+
 function parseHjsonScalar(value: string): unknown {
-  const trimmed = value.trim().replace(/,$/, '').trim();
+  const trimmed = stripInlineComment(value).replace(/,$/, '').trim();
   if (!trimmed) return '';
-  try { return JSON.parse(trimmed); } catch { /* HJSON uses unquoted strings */ }
-  if ((trimmed.startsWith("'") && trimmed.endsWith("'")) || (trimmed.startsWith('"') && trimmed.endsWith('"'))) return trimmed.slice(1, -1);
+  try { return JSON.parse(trimmed); } catch { /* HJSON 允许无引号字符串 */ }
+  if ((trimmed.startsWith("'") && trimmed.endsWith("'")) || (trimmed.startsWith('"') && trimmed.endsWith('"'))) {
+    return trimmed.slice(1, -1);
+  }
   if (/^(true|false|null)$/i.test(trimmed)) return trimmed.toLowerCase() === 'null' ? null : trimmed.toLowerCase() === 'true';
   if (/^-?\d+(?:\.\d+)?$/.test(trimmed)) return Number(trimmed);
   if (trimmed.startsWith('[') && trimmed.endsWith(']')) {
     return trimmed.slice(1, -1).split(',').map((part) => parseHjsonScalar(part)).filter((part) => part !== '');
   }
-  return trimmed.replace(/\s+#.*$/, '').replace(/\s+\/\/.*$/, '').trim();
+  return trimmed;
 }
 
-/** Supports JSON and the line-oriented, unquoted HJSON commonly used by Mindustry mods. */
+/**
+ * 解析 Mindustry 常用 HJSON 对象：支持块注释、行注释、无引号字符串、多行三引号字符串（'''...'''）与多行数组。
+ */
+export function parseHjsonObject(text: string): Record<string, unknown> {
+  const cleaned = stripBlockComments(text.replace(/^\uFEFF/, '')).trim();
+  const unwrapped = cleaned.startsWith('{') && cleaned.endsWith('}')
+    ? cleaned.slice(1, -1)
+    : cleaned;
+  const lines = unwrapped.split(/\r?\n/);
+  const value: Record<string, unknown> = {};
+
+  for (let i = 0; i < lines.length; i += 1) {
+    const rawLine = lines[i].trim();
+    if (!rawLine || rawLine.startsWith('#') || rawLine.startsWith('//')) continue;
+    const match = /^(?:"([^"]+)"|'([^']+)'|([A-Za-z0-9_.-]+))\s*:\s*(.*)$/.exec(rawLine);
+    if (!match) continue;
+    const key = match[1] || match[2] || match[3];
+    if (key === '__proto__' || key === 'constructor' || key === 'prototype') continue;
+
+    const rest = match[4].trim();
+
+    // 多行三引号字符串：key: ''' ... '''
+    if (rest.startsWith("'''")) {
+      const afterOpen = rest.slice(3);
+      const inlineClose = afterOpen.indexOf("'''");
+      if (inlineClose !== -1) {
+        value[key] = afterOpen.slice(0, inlineClose);
+      } else {
+        const buf: string[] = [];
+        if (afterOpen) buf.push(afterOpen);
+        while (i + 1 < lines.length) {
+          i += 1;
+          const closeIdx = lines[i].indexOf("'''");
+          if (closeIdx !== -1) {
+            const tail = lines[i].slice(0, closeIdx);
+            if (tail.trim()) buf.push(tail);
+            break;
+          }
+          buf.push(lines[i]);
+        }
+        const nonEmptyIndents = buf
+          .filter((item) => item.trim().length > 0)
+          .map((item) => item.match(/^\s*/)?.[0].length ?? 0);
+        const minIndent = nonEmptyIndents.length > 0 ? Math.min(...nonEmptyIndents) : 0;
+        value[key] = buf.map((item) => item.slice(minIndent)).join('\n').trim();
+      }
+      continue;
+    }
+
+    // 多行数组：key: [ ... ]
+    if (rest.startsWith('[') && !stripInlineComment(rest).replace(/,$/, '').trim().endsWith(']')) {
+      const items: unknown[] = [];
+      const firstTail = stripInlineComment(rest.slice(1)).replace(/,$/, '').trim();
+      if (firstTail) {
+        for (const piece of firstTail.split(',')) {
+          const parsed = parseHjsonScalar(piece);
+          if (parsed !== '') items.push(parsed);
+        }
+      }
+      while (i + 1 < lines.length) {
+        i += 1;
+        const nextLine = stripInlineComment(lines[i]).trim();
+        if (!nextLine) continue;
+        const closePos = nextLine.indexOf(']');
+        const segment = closePos !== -1 ? nextLine.slice(0, closePos) : nextLine;
+        const normalizedSeg = segment.replace(/,$/, '').trim();
+        if (normalizedSeg) {
+          if (normalizedSeg.startsWith('{') && normalizedSeg.endsWith('}')) {
+            items.push(parseHjsonObject(normalizedSeg));
+          } else {
+            for (const piece of normalizedSeg.split(',')) {
+              const parsed = parseHjsonScalar(piece);
+              if (parsed !== '') items.push(parsed);
+            }
+          }
+        }
+        if (closePos !== -1) break;
+      }
+      value[key] = items;
+      continue;
+    }
+
+    // 嵌套单行/多行对象：key: { ... }
+    if (rest.startsWith('{')) {
+      let depth = 0;
+      const objLines: string[] = [];
+      let current = rest;
+      while (true) {
+        objLines.push(current);
+        for (const ch of stripInlineComment(current)) {
+          if (ch === '{') depth += 1;
+          else if (ch === '}') depth -= 1;
+        }
+        if (depth <= 0 || i + 1 >= lines.length) break;
+        i += 1;
+        current = lines[i];
+      }
+      value[key] = parseHjsonObject(objLines.join('\n'));
+      continue;
+    }
+
+    value[key] = parseHjsonScalar(rest);
+  }
+
+  return value;
+}
+
+/** 支持标准 JSON 与 Mindustry 常用 HJSON（含注释、无引号字符串、多行数组、多行三引号字符串）。 */
 export function parseModManifestText(text: string): { value: Record<string, unknown>; format: 'json' | 'hjson' } {
   if (Buffer.byteLength(text, 'utf8') > MOD_ARCHIVE_LIMITS.maxManifestBytes) throw new ModUploadValidationError('Mod manifest exceeds the size limit');
   const input = text.replace(/^\uFEFF/, '').trim();
@@ -221,17 +421,7 @@ export function parseModManifestText(text: string): { value: Record<string, unkn
     if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error('manifest must be an object');
     return { value: parsed as Record<string, unknown>, format: 'json' };
   } catch (jsonError) {
-    const value: Record<string, unknown> = {};
-    const lines = input.replace(/^\s*\{/, '').replace(/\}\s*$/, '').split(/\r?\n/);
-    for (let line of lines) {
-      line = line.trim().replace(/,$/, '').trim();
-      if (!line || line.startsWith('#') || line.startsWith('//')) continue;
-      const match = /^(?:"([^"]+)"|'([^']+)'|([A-Za-z0-9_.-]+))\s*:\s*(.*?)\s*,?$/.exec(line);
-      if (!match) continue;
-      const key = match[1] || match[2] || match[3];
-      if (key === '__proto__' || key === 'constructor' || key === 'prototype') continue;
-      value[key] = parseHjsonScalar(match[4]);
-    }
+    const value = parseHjsonObject(input);
     if (!Object.keys(value).length) throw new ModUploadValidationError(`Mod manifest is invalid (${(jsonError as Error).message})`);
     return { value, format: 'hjson' };
   }
@@ -267,22 +457,44 @@ function safeJsonValue(value: unknown, depth = 0): unknown {
 
 function contentTypeForPath(path: string): string | null {
   const value = path.split('/')[1]?.toLowerCase();
-  const map: Record<string, string> = { block: 'block', blocks: 'block', item: 'item', items: 'item', liquid: 'liquid', liquids: 'liquid', unit: 'unit', units: 'unit', planet: 'planet', planets: 'planet', technode: 'techNode', technodes: 'techNode', tech: 'techNode' };
+  const map: Record<string, string> = {
+    block: 'block', blocks: 'block',
+    item: 'item', items: 'item',
+    liquid: 'liquid', liquids: 'liquid',
+    unit: 'unit', units: 'unit',
+    planet: 'planet', planets: 'planet',
+    technode: 'techNode', technodes: 'techNode', tech: 'techNode',
+    status: 'status',
+    weather: 'weather', weathers: 'weather',
+    sector: 'sector', sectors: 'sector',
+  };
   return map[value] || null;
 }
 
 function scanContent(entries: ReadonlyMap<string, Buffer>): ModContentRecord[] {
   const results: ModContentRecord[] = [];
   for (const [path, bytes] of entries) {
-    if (!/^content\//i.test(path) || !path.toLowerCase().endsWith('.json') || bytes.length > MOD_ARCHIVE_LIMITS.maxContentJsonBytes) continue;
+    const lowerPath = path.toLowerCase();
+    if (!/^content\//i.test(path) || (!lowerPath.endsWith('.json') && !lowerPath.endsWith('.hjson')) || bytes.length > MOD_ARCHIVE_LIMITS.maxContentJsonBytes) continue;
     const contentType = contentTypeForPath(path);
     if (!contentType) continue;
     let value: any;
-    try { value = JSON.parse(bytes.toString('utf8')); } catch { continue; }
+    const rawText = bytes.toString('utf8');
+    try {
+      value = JSON.parse(rawText);
+    } catch {
+      if (lowerPath.endsWith('.hjson')) {
+        try { value = parseHjsonObject(rawText); } catch { continue; }
+      } else {
+        continue;
+      }
+    }
+    const fileStem = path.split('/').pop()?.replace(/\.(json|hjson)$/i, '') || null;
     const items = Array.isArray(value) ? value.slice(0, 500) : [value];
     for (const item of items) {
       if (!item || typeof item !== 'object' || Array.isArray(item)) continue;
-      const internalName = asString(item.name, 128);
+      // Mindustry 内容文件常以文件名作为内部名称（未显式写 name 字段时）
+      const internalName = asString(item.name, 128) || (items.length === 1 ? asString(fileStem, 128) : null);
       if (!internalName || !/^[A-Za-z0-9_.-]+$/.test(internalName)) continue;
       const known = new Set(['name', 'localizedName', 'description', 'details', 'icon', 'type', 'content', 'requirements']);
       const properties = Object.fromEntries(Object.entries(item).filter(([key]) => !known.has(key)).slice(0, 100).map(([key, child]) => [key, safeJsonValue(child)]));
@@ -300,8 +512,10 @@ function scanContent(entries: ReadonlyMap<string, Buffer>): ModContentRecord[] {
   return results;
 }
 
-function readJavaProperties(text: string): Record<string, string> {
-  return Object.fromEntries(parseProperties(text, MOD_ARCHIVE_LIMITS.maxPropertiesBytes));
+function asBoolean(value: unknown): boolean {
+  if (typeof value === 'boolean') return value;
+  if (typeof value === 'string') return value.trim().toLowerCase() === 'true';
+  return false;
 }
 
 function normalizeManifest(raw: Record<string, unknown>): ModManifest {
@@ -315,9 +529,15 @@ function normalizeManifest(raw: Record<string, unknown>): ModManifest {
   return {
     name: asString(raw.name, 255),
     displayName: asString(raw.displayName ?? raw.display_name, 255),
+    subtitle: asString(raw.subtitle, 500),
     author: asString(raw.author, 255),
     version: asString(raw.version, 50),
     minGameVersion: asString(raw.minGameVersion ?? raw.min_game_version, 50),
+    repo: asString(raw.repo, 255),
+    hidden: asBoolean(raw.hidden),
+    java: asBoolean(raw.java),
+    keepScripts: asBoolean(raw.keepScripts),
+    pregenerated: asBoolean(raw.pregenerated),
     dependencies: deduped,
     description: asString(raw.description, 20_000),
     icon: asString(raw.icon, 500),
@@ -442,6 +662,9 @@ export function validateModManifest(manifest: ModManifest): Array<{ code: string
   const findings: Array<{ code: string; severity: 'ERROR' | 'WARNING' | 'INFO'; message: string }> = [];
   if (!manifest.name && !manifest.displayName) findings.push({ code: 'mod_name_missing', severity: 'WARNING', message: 'Add a Mod name or display name before publishing' });
   if (!manifest.version) findings.push({ code: 'mod_version_missing', severity: 'WARNING', message: 'The package does not declare a version' });
+  if (!manifest.minGameVersion) findings.push({ code: 'mod_min_game_version_missing', severity: 'INFO', message: 'minGameVersion is not declared in manifest' });
   if (manifest.main && !/^[A-Za-z_$][A-Za-z0-9_$]*(?:\.[A-Za-z_$][A-Za-z0-9_$]*)*$/.test(manifest.main)) findings.push({ code: 'mod_entrypoint_invalid', severity: 'ERROR', message: 'The declared Java entrypoint is not a valid class name' });
+  if (manifest.repo && !/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(manifest.repo)) findings.push({ code: 'mod_repo_invalid', severity: 'WARNING', message: 'Declared repo should follow GitHub owner/repository format' });
+  if (manifest.hidden) findings.push({ code: 'mod_client_only_hidden', severity: 'INFO', message: 'Manifest sets hidden: true (client-side helper mod, excluded from server sync requirements)' });
   return findings;
 }

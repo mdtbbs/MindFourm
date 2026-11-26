@@ -25,7 +25,7 @@ const NEXT_DIR = path.join(FRONTEND, '.next');
 const ROUTE_BUDGETS_KB = {
   '/(public)/layout': 1300, // the shell: React, router, i18n catalogs, header, sidebar
   '/(public)/posts/[id]/page': 200, // content page on top of the shell
-  '/(public)/resources/[id]/page': 150,
+  '/(public)/resources/[id]/page': 165, // 含资源详情、蓝图/地图可视化 Diff 与 mlog 逻辑面板（当前约 155.5 KB）
 };
 
 function readJson(file) {

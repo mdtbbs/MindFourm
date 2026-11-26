@@ -23,6 +23,7 @@ import { PostSummaryService } from './post-summary.service';
 import { PostDetailService } from './post-detail.service';
 import { PostRevisionsService } from './post-revisions.service';
 import { PostActivityService } from './post-activity.service';
+import { PostModerationService } from './post-moderation.service';
 import { SearchModule } from '../search/search.module';
 import { CustomEmojisModule } from '../custom-emojis/custom-emojis.module';
 import { AttachmentsModule } from '../attachments/attachments.module';
@@ -48,8 +49,8 @@ import { ResourceEmbedModule } from '../resources/resource-embed.module';
     LogsModule,
     TypeOrmModule.forFeature([Post, User, Category, Tag, PostTag, Reply, PostRevision, ContentRelation, Resource]),
   ],
-  providers: [PostsService, PostSummaryService, PostDetailService, PostRevisionsService, PostActivityService],
+  providers: [PostsService, PostSummaryService, PostDetailService, PostRevisionsService, PostActivityService, PostModerationService],
   controllers: [PostsController],
-  exports: [PostsService, PostSummaryService, PostDetailService, PostRevisionsService, PostActivityService],
+  exports: [PostsService, PostSummaryService, PostDetailService, PostRevisionsService, PostActivityService, PostModerationService],
 })
 export class PostsModule {}

@@ -38,6 +38,8 @@ jest.mock('@entities/index', () => ({
 }));
 
 import { AdminService } from './admin.service';
+import { AdminModerationService } from './admin-moderation.service';
+import { AdminMaintenanceService } from './admin-maintenance.service';
 
 function createService(overrides: {
   postRepository?: Record<string, jest.Mock>;
@@ -81,35 +83,35 @@ function createService(overrides: {
     recalculatePostActivity: jest.fn().mockResolvedValue(undefined),
   };
 
-  // Positional, so the placeholder count must track the constructor exactly —
-  // inserting a dependency shifts every later argument into the wrong slot, and the
-  // resulting "Cannot read properties of undefined" names the displaced service
-  // rather than the cause. Hence the per-argument labels.
-  const service = new AdminService(
+  const moderationService = new AdminModerationService(
     postRepository as any,
     replyRepository as any,
     userRepository as any,
-    {} as any, // category
-    {} as any, // tag
-    {} as any, // postTag
-    {} as any, // ban
-    {} as any, // setting
-    {} as any, // operationLog
-    {} as any, // sessionAudit
     {} as any, // dataSource
-    {} as any, // statsService
     settingsService as any,
-    {} as any, // logsService
-    {} as any, // bansService
-    {} as any, // categoriesService
-    {} as any, // tagsService
     pointsService as any,
     redisService as any,
     postActivityService as any,
   );
+  const maintenanceService = new AdminMaintenanceService(
+    postRepository as any,
+    replyRepository as any,
+    {} as any, // category
+    {} as any, // operationLog
+    {} as any, // sessionAudit
+    {} as any, // dataSource
+    settingsService as any,
+  );
+  const service = new AdminService(
+    {} as any, // statsService
+    moderationService,
+    maintenanceService,
+  );
 
   return {
     service,
+    moderationService,
+    maintenanceService,
     postRepository,
     replyRepository,
     userRepository,
@@ -215,12 +217,12 @@ describe('AdminService', () => {
 
 describe('AdminService durable post approval', () => {
   it('locks the pending post and records publication with the same transaction; duplicate approval does not enqueue again', async () => {
-    const { service, pointsService } = createService();
+    const { service, moderationService, pointsService } = createService();
     const row = { id: 33, user_id: 7, status: 'pending' };
     const manager = { findOne: jest.fn(async () => row), update: jest.fn(async (_entity, _id, change) => { Object.assign(row, change); }) };
     const events = { publish: jest.fn().mockResolvedValue({ id: 1 }) };
-    (service as any).dataSource = { transaction: async (work: any) => work(manager) };
-    (service as any).events = events;
+    (moderationService as any).dataSource = { transaction: async (work: any) => work(manager) };
+    (moderationService as any).events = events;
     await expect(service.approvePost(33)).resolves.toBeUndefined();
     await expect(service.approvePost(33)).resolves.toBeUndefined();
     expect(manager.findOne).toHaveBeenCalledWith(expect.anything(), { where: { id: 33 }, lock: { mode: 'pessimistic_write' } });
@@ -232,12 +234,12 @@ describe('AdminService durable post approval', () => {
 
 describe('Admin reply approval outbox', () => {
   it('approves and enqueues within one row-locked transaction', async () => {
-    const { service, pointsService, postActivityService } = createService();
+    const { service, moderationService, pointsService, postActivityService } = createService();
     const row = { id: 9, post_id: 88, status: 'pending' };
     const manager = { findOne: jest.fn(async () => row), update: jest.fn(async () => undefined) };
     const events = { publish: jest.fn(async () => undefined) };
-    (service as any).events = events;
-    (service as any).dataSource = { transaction: (run: any) => run(manager) };
+    (moderationService as any).events = events;
+    (moderationService as any).dataSource = { transaction: (run: any) => run(manager) };
     await service.approveReply(9);
     expect(manager.findOne).toHaveBeenCalledWith(expect.anything(), { where: { id: 9 }, lock: { mode: 'pessimistic_write' } });
     expect(manager.update).toHaveBeenCalledWith(expect.anything(), 9, { status: 'published' });
@@ -247,13 +249,13 @@ describe('Admin reply approval outbox', () => {
   });
 
   it('does not re-enqueue an already published reply and does not commit if enqueue fails', async () => {
-    const { service } = createService();
+    const { service, moderationService } = createService();
     const row = { id: 9, post_id: 88, status: 'published' };
     const manager = { findOne: jest.fn(async () => row), update: jest.fn(async () => undefined) };
     const events = { publish: jest.fn(async () => { throw new Error('outbox unavailable'); }) };
     let committed = false;
-    (service as any).events = events;
-    (service as any).dataSource = { transaction: async (run: any) => { const result = await run(manager); committed = true; return result; } };
+    (moderationService as any).events = events;
+    (moderationService as any).dataSource = { transaction: async (run: any) => { const result = await run(manager); committed = true; return result; } };
     await service.approveReply(9);
     expect(events.publish).not.toHaveBeenCalled();
     row.status = 'pending'; committed = false;
@@ -264,12 +266,12 @@ describe('Admin reply approval outbox', () => {
 
 describe('AdminService approval outbox failures', () => {
   it('does not commit publication if the outbox insertion fails, allowing approval to be retried', async () => {
-    const { service, pointsService } = createService();
+    const { service, moderationService, pointsService } = createService();
     const stored = { id: 33, user_id: 7, status: 'pending' };
     let committed = false;
     const events = { publish: jest.fn().mockRejectedValue(new Error('outbox write failed')) };
-    (service as any).events = events;
-    (service as any).dataSource = { transaction: async (work: any) => {
+    (moderationService as any).events = events;
+    (moderationService as any).dataSource = { transaction: async (work: any) => {
       const staged = { ...stored };
       const manager = { findOne: async () => staged, update: async (_entity: unknown, _id: number, change: object) => { Object.assign(staged, change); } };
       await work(manager);

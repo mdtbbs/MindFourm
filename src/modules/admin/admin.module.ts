@@ -1,6 +1,8 @@
 import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { AdminService } from './admin.service';
+import { AdminModerationService } from './admin-moderation.service';
+import { AdminMaintenanceService } from './admin-maintenance.service';
 import { AdminController } from './admin.controller';
 import { OperationAuditService } from './operation-audit.service';
 import { OperationAuditController } from './operation-audit.controller';
@@ -37,7 +39,7 @@ import { TimelapseRefsModule } from '../timelapses/timelapse-refs.module';
     EventsModule,
   ],
   controllers: [AdminController, OperationAuditController],
-  providers: [AdminService, OperationAuditService],
-  exports: [AdminService, OperationAuditService],
+  providers: [AdminService, AdminModerationService, AdminMaintenanceService, OperationAuditService],
+  exports: [AdminService, AdminModerationService, AdminMaintenanceService, OperationAuditService],
 })
 export class AdminModule {}

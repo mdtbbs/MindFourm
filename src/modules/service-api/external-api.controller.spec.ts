@@ -6,7 +6,6 @@ describe("ExternalApiController bot read endpoints", () => {
   const postsService = { findAll: jest.fn() };
   const resourcesService = { getFilterOptions: jest.fn() };
   const controller = new ExternalApiController(
-    {} as any,
     postsService as any,
     {} as any,
     resourcesService as any,
@@ -47,7 +46,7 @@ describe("ExternalApiController bot read endpoints", () => {
   it("classifies legacy polling clients from their reserved board when they omit source", async () => {
     const categoriesService = { getById: jest.fn().mockResolvedValue({ name: "iss问题动态" }) };
     const classified = new ExternalApiController(
-      {} as any, {} as any, {} as any, {} as any, {} as any, {} as any, {} as any,
+      {} as any, {} as any, {} as any, {} as any, {} as any, {} as any,
       categoriesService as any, {} as any, {} as any, {} as any,
     );
 
@@ -90,7 +89,7 @@ describe("ExternalApiController resources list scope", () => {
   };
 
   const buildController = (service: unknown) => new ExternalApiController(
-    {} as any, {} as any, {} as any, service as any, {} as any, {} as any,
+    {} as any, {} as any, service as any, {} as any, {} as any,
     {} as any, {} as any, {} as any, {} as any, {} as any,
   );
 

@@ -14,9 +14,6 @@ import {
   UseGuards,
   UseInterceptors,
 } from "@nestjs/common";
-import { InjectRepository } from "@nestjs/typeorm";
-import { Repository } from "typeorm";
-import { User } from "@entities/user.entity";
 import { ExternalApiKeyGuard } from "@common/guards/external-api-key.guard";
 import { ExternalScope } from "@common/decorators/external-scope.decorator";
 import { SkipPhoneVerification } from "@common/decorators/skip-phone-verification.decorator";
@@ -54,8 +51,6 @@ import {
 @UseGuards(ExternalApiKeyGuard)
 export class ExternalApiController {
   constructor(
-    @InjectRepository(User)
-    private userRepository: Repository<User>,
     private postsService: PostsService,
     private repliesService: RepliesService,
     private resourcesService: ResourcesService,
@@ -113,20 +108,7 @@ export class ExternalApiController {
   @Get("users/:id")
   @ExternalScope("users:read")
   async getUser(@Param("id", ParseIntPipe) id: number) {
-    const user = await this.userRepository.findOne({
-      where: { id },
-      select: {
-        id: true,
-        mindauth_id: true,
-        username: true,
-        role: true,
-        avatar_url: true,
-        bio: true,
-        total_points: true,
-        created_at: true,
-      },
-    });
-    return user;
+    return this.actorResolver.findPublicUserById(id);
   }
 
   @Get("categories")
