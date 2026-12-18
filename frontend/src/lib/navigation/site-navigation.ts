@@ -127,7 +127,7 @@ export function buildSiteNavigationModel(context: SiteNavigationContext): SiteNa
     : item);
 
   const primaryItems = [
-    ...FIXED_PRIMARY_ITEMS,
+    ...FIXED_PRIMARY_ITEMS.map((item) => ({ ...item, label: translate(item.label) })),
     ...configuredItems
       .filter((item): item is Extract<(typeof configuredItems)[number], { type: 'link' }> => item.type === 'link')
       .map((item) => toSiteNavLink(item, translate)),

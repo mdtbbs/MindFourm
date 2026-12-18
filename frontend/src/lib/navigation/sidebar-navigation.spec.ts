@@ -71,13 +71,41 @@ describe('sidebar navigation', () => {
     assertDeepEqual(
       result.map((i) => ({ id: i.id, label: i.label, href: i.href })),
       [
-        { id: 'home', label: '首页', href: '/' },
-        { id: 'categories', label: '分类', href: '/categories' },
-        { id: 'tags', label: '标签', href: '/tags' },
-        { id: 'resources', label: '资源中心', href: '/resources' },
-        { id: 'notices', label: '公告中心', href: '/notices' },
+        { id: 'home', label: 'navigation.home', href: '/' },
+        { id: 'categories', label: 'navigation.categories', href: '/categories' },
+        { id: 'tags', label: 'navigation.tags', href: '/tags' },
+        { id: 'resources', label: 'navigation.resources', href: '/resources' },
+        { id: 'notices', label: 'navigation.announcements', href: '/notices' },
       ],
-      'defaults should match the backend defaults',
+      'defaults should match the backend defaults, as locale keys',
+    );
+  });
+
+  it('testDefaultLabelsResolveAndOperatorLabelsPassThrough', () => {
+    const defaults = buildSidebarNavigation({
+      settings: {},
+      isAuthenticated: true,
+      translate: (key) => `t:${key}`,
+    });
+    assert(
+      defaults.every((item) => item.label.startsWith('t:navigation.')),
+      'default labels should resolve through the active locale',
+    );
+
+    const configured = buildSidebarNavigation({
+      settings: {
+        sidebar_navigation_items: JSON.stringify([
+          { id: 'home', label: '首页', href: '/', icon: 'Home', enabled: true, requiresAuth: false },
+          { id: 'resources', label: 'navigation.resources', href: '/resources', icon: 'Book', enabled: true, requiresAuth: false },
+        ]),
+      },
+      isAuthenticated: true,
+      translate: (key) => `t:${key}`,
+    });
+    assertDeepEqual(
+      configured.map((item) => item.label),
+      ['首页', 't:navigation.announcements', 't:navigation.resources'],
+      'operator labels should pass through while untouched defaults resolve and missing home/notices are seeded',
     );
   });
 
@@ -250,7 +278,7 @@ describe('sidebar navigation', () => {
     ];
     const result = validateSidebarNavigation(items);
     assert(result.valid === false, 'empty label should fail validation');
-    assert(result.errors.some((e) => e.includes('标签不能为空')), 'error should mention empty label');
+    assert(result.errors.some((e) => e.includes('label must not be empty')), 'error should mention empty label');
   });
 
   it('testValidateRejectsEmptyHref', () => {
@@ -259,7 +287,7 @@ describe('sidebar navigation', () => {
     ];
     const result = validateSidebarNavigation(items);
     assert(result.valid === false, 'empty href should fail validation');
-    assert(result.errors.some((e) => e.includes('链接不能为空')), 'error should mention empty href');
+    assert(result.errors.some((e) => e.includes('link must not be empty')), 'error should mention empty href');
   });
 
   it('testValidateRejectsDuplicateIds', () => {
@@ -269,7 +297,7 @@ describe('sidebar navigation', () => {
     ];
     const result = validateSidebarNavigation(items);
     assert(result.valid === false, 'duplicate IDs should fail validation');
-    assert(result.errors.some((e) => e.includes('重复 ID')), 'error should mention duplicate ID');
+    assert(result.errors.some((e) => e.includes('Duplicate item id')), 'error should mention duplicate ID');
   });
 
   it('testValidateRejectsInvalidIcon', () => {
@@ -278,7 +306,7 @@ describe('sidebar navigation', () => {
     ];
     const result = validateSidebarNavigation(items);
     assert(result.valid === false, 'invalid icon should fail validation');
-    assert(result.errors.some((e) => e.includes('无效图标')), 'error should mention invalid icon');
+    assert(result.errors.some((e) => e.includes('unsupported icon')), 'error should mention invalid icon');
   });
 
   it('testValidateRejectsJavascriptHref', () => {
@@ -287,7 +315,7 @@ describe('sidebar navigation', () => {
     ];
     const result = validateSidebarNavigation(items);
     assert(result.valid === false, 'javascript: href should fail validation');
-    assert(result.errors.some((e) => e.includes('链接无效')), 'error should mention invalid href');
+    assert(result.errors.some((e) => e.includes('link must start with / or https://')), 'error should mention invalid href');
   });
 
   it('testValidateAcceptsHttpsHref', () => {

@@ -940,6 +940,39 @@
       "core_count": "コア数",
       "planet": "惑星",
       "game_modes": "ゲームモード"
+    },
+    "editorMoved": {
+      "schematicHint": "スケマティック編集は専用エディターに移動しました。直接編集・書き出しでき、このリソースへの保存時には管理権限が確認されます。",
+      "openSchematic": "完全なスケマティックエディターで開く",
+      "mapHint": "マップとウェーブの編集は専用エディターに移動しました。直接編集・書き出しでき、このリソースへの保存時には管理権限が確認されます。",
+      "openMap": "完全なマップエディターで開く",
+      "openWave": "ウェーブエディターで開く"
+    },
+    "modWorkbench": {
+      "title": "Mod 専用ワークベンチ",
+      "clientOnlyHidden": "クライアント専用ヘルパー (非表示)",
+      "tabManifest": "Manifest と依存関係",
+      "tabContent": "コンテンツインデックス",
+      "tabLocalization": "ローカライズカバレッジ",
+      "tabRuntime": "ランタイムとセキュリティ",
+      "minGameVersion": "最小ゲームバージョン (minGameVersion)",
+      "displayName": "表示名 (displayName)",
+      "repo": "ソースリポジトリ (repo)",
+      "subtitle": "サブタイトル (subtitle)",
+      "viewManifestJson": "解析済み Manifest JSON 全体を表示",
+      "allContent": "すべて ({count})",
+      "filterContentPlaceholder": "名前または説明でコンテンツを絞り込み...",
+      "copyMissingTemplate": "不足分のテンプレートをコピー",
+      "copied": "コピーしました",
+      "scannedPackages": "スキャン済みパッケージ数",
+      "bundledJars": "同梱 JAR 数",
+      "none": "なし",
+      "nativeLibrariesDetected": "ネイティブライブラリを検出 ({count})",
+      "mindustryApiReferences": "Mindustry API 参照 ({count})",
+      "arcApiReferences": "Arc API 参照 ({count})",
+      "noBytecodeReferences": "直接のバイトコード参照は検出されませんでした",
+      "dependencyKinds": {"required": "必須依存", "optional": "任意依存", "incompatible": "非互換", "embedded": "同梱依存"},
+      "contentTypes": {"block": "ブロック", "item": "アイテム", "liquid": "液体", "unit": "ユニット", "planet": "惑星", "techNode": "テクツリー", "status": "ステータス", "weather": "天候", "sector": "セクター"}
     }
   },
   "packItems": {

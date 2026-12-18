@@ -630,7 +630,6 @@ export interface ResourceVersion {
   public_id?: string | null;
   resource_id: number;
   version: string;
-  status?: string | null;
   recommended?: number | boolean;
   file_path: string | null;
   file_name: string | null;

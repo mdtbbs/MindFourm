@@ -945,7 +945,7 @@ public final class MapRenderer {
             "placeRangeCheck", "cleanupDeadTeams", "onlyDepositCore", "allowCoreUnloaders", "coreDestroyClear", "hideBannedBlocks",
             "allowEnvironmentDeconstruct", "instantBuild", "blockWhitelist", "unitWhitelist", "disableUnitCap", "lighting"
         );
-        java.util.Set<String> integers = java.util.Set.of("unitCap", "winWave", "environment");
+        java.util.Set<String> integers = java.util.Set.of("unitCap", "winWave", "env");
         java.util.Set<String> numbers = java.util.Set.of(
             "solarMultiplier", "unitBuildSpeedMultiplier", "unitCostMultiplier", "unitDamageMultiplier", "unitHealthMultiplier",
             "unitCrashDamageMultiplier", "unitMineSpeedMultiplier", "unitFactoryActivationDelay", "blockHealthMultiplier", "blockDamageMultiplier",
@@ -960,8 +960,8 @@ public final class MapRenderer {
             if (booleans.contains(key)) {
                 if (!value.isBoolean()) throw new MapTransformException("INVALID_MAP_RULES");
             } else if (integers.contains(key)) {
-                if (!value.isNumber() || value.asDouble() != Math.rint(value.asDouble()) || value.asLong() < (key.equals("environment") ? 0 : 0)
-                    || value.asLong() > (key.equals("environment") ? Integer.MAX_VALUE : 1_000_000)) throw new MapTransformException("INVALID_MAP_RULES");
+                if (!value.isNumber() || value.asDouble() != Math.rint(value.asDouble()) || value.asLong() < (key.equals("env") ? 0 : 0)
+                    || value.asLong() > (key.equals("env") ? Integer.MAX_VALUE : 1_000_000)) throw new MapTransformException("INVALID_MAP_RULES");
             } else if (numbers.contains(key)) {
                 if (!value.isNumber() || !Double.isFinite(value.asDouble()) || Math.abs(value.asDouble()) > 1_000_000_000d) throw new MapTransformException("INVALID_MAP_RULES");
             } else if (key.equals("modeName")) {
@@ -3242,7 +3242,7 @@ public final class MapRenderer {
         "polygonCoreProtection", "placeRangeCheck", "cleanupDeadTeams", "onlyDepositCore",
         "allowCoreUnloaders", "coreDestroyClear", "hideBannedBlocks", "allowEnvironmentDeconstruct",
         "instantBuild", "blockWhitelist", "unitWhitelist", "disableUnitCap", "lighting",
-        "unitCap", "winWave", "environment", "modeName", "planet",
+        "unitCap", "winWave", "env", "modeName", "planet",
         "solarMultiplier", "unitBuildSpeedMultiplier", "unitCostMultiplier", "unitDamageMultiplier",
         "unitHealthMultiplier", "unitCrashDamageMultiplier", "unitMineSpeedMultiplier",
         "unitFactoryActivationDelay", "blockHealthMultiplier", "blockDamageMultiplier",

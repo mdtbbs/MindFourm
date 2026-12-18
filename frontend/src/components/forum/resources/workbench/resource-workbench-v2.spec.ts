@@ -266,7 +266,16 @@ jest.mock('@/i18n/provider', () => {
     'resourceWorkbenchV2.community.relationCreated': 'Relation created.',
     'resourceWorkbenchV2.community.relationAlreadyExists': 'Relation already exists.',
   };
-  const translate = (key: string) => translations[key] || key;
+  const { translate: translateEn } = jest.requireActual('@/i18n') as {
+    translate: (locale: string, key: string, values?: Record<string, string | number>) => string;
+  };
+  const translate = (key: string, values?: Record<string, string | number>) => {
+    const template = translations[key];
+    if (!template) return translateEn('en', key, values);
+    return values
+      ? template.replace(/\{(\w+)\}/g, (_match, name: string) => String(values[name] ?? `{${name}}`))
+      : template;
+  };
   return { useI18n: () => ({ locale: 'en', t: translate }) };
 });
 
@@ -496,11 +505,13 @@ describe('ResourceWorkbenchV2', () => {
     }
   });
 
-  it('renders the Mod parser details variant', async () => {
+  it('renders the Mod workbench details variant', async () => {
     await mount(workbench('mod'));
 
     expect(container.textContent).toContain('Example mod');
-    expect(container.textContent).toContain('Mod parser details');
+    expect(container.textContent).toContain('Mod workbench');
+    expect(container.textContent).toContain('Manifest & dependencies');
+    expect(container.textContent).toContain('Content index');
     expect(container.textContent).toContain('example-mod');
     expect(container.textContent).toContain('1.2.3');
   });
@@ -521,8 +532,10 @@ describe('ResourceWorkbenchV2', () => {
     await act(async () => { await Promise.resolve(); });
 
     expect(mockGetModIndex).toHaveBeenCalledWith(fixture.resource.public_id, 'mod-version', expect.any(Object));
+    await click(Array.from(container.querySelectorAll('button')).find((button) => button.textContent?.includes('Content index')) || null);
     expect(container.textContent).toContain('Example Conveyor');
     expect(container.textContent).toContain('example-conveyor');
+    await click(Array.from(container.querySelectorAll('button')).find((button) => button.textContent?.includes('Localization coverage')) || null);
     expect(container.textContent).toContain('zh_CN');
     expect(container.textContent).toContain('84%');
     expect(container.textContent).toContain('block.example.name');
@@ -543,6 +556,7 @@ describe('ResourceWorkbenchV2', () => {
     });
     await mount(fixture);
     await act(async () => { await Promise.resolve(); });
+    await click(Array.from(container.querySelectorAll('button')).find((button) => button.textContent?.includes('Content index')) || null);
 
     expect(container.textContent).toContain('first-block');
     await click(Array.from(container.querySelectorAll('button')).find((button) => button.textContent === 'Load more Content') || null);
@@ -585,15 +599,16 @@ describe('ResourceWorkbenchV2', () => {
     await mount(fixture);
 
     const versionSelect = container.querySelector('#workbench-version') as HTMLSelectElement;
+    const versionHeading = () => versionSelect.closest('details')?.querySelector('h3')?.textContent;
     expect(versionSelect.value).toBe('version-2');
-    expect(container.querySelector('h3')?.textContent).toBe('2.0.0');
+    expect(versionHeading()).toBe('2.0.0');
 
     await act(async () => {
       versionSelect.value = 'version-1';
       versionSelect.dispatchEvent(new dom.window.Event('change', { bubbles: true }));
     });
 
-    expect(container.querySelector('h3')?.textContent).toBe('1.0.0');
+    expect(versionHeading()).toBe('1.0.0');
     const filesTab = Array.from(container.querySelectorAll('[role="tab"]')).find((tab) => tab.textContent === 'Files');
     await click(filesTab || null);
     expect(container.textContent).toContain('1.0.0.jar');
@@ -825,7 +840,7 @@ describe('ResourceWorkbenchV2', () => {
     });
     expect(mockListReportAttachments).toHaveBeenCalledWith('issue', 'issue-id');
     expect(mockUploadReportAttachment).toHaveBeenCalledWith('issue', 'issue-id', file);
-    expect(container.textContent).toContain('reportAndAttachmentsSaved');
+    expect(container.textContent).toContain('Report and attachments saved.');
   });
 
   it('shows public issue reports, author responses, and loads the next page', async () => {
