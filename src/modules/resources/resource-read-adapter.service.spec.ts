@@ -235,6 +235,27 @@ describe('ResourceReadAdapterService', () => {
     expect(result?.metadata.tags).toEqual(['survival']);
   });
 
+  it('falls back to the canonical latest published order when the pointer is empty', async () => {
+    const resourceRepo = {
+      findOne: jest.fn().mockResolvedValue({
+        id: 1, title: 'Legacy', is_public: 1, status: 'approved', deleted_at: null,
+        public_id: 'legacy-public', resource_kind: 'mod', latest_published_version_id: null,
+      }),
+    };
+    const versionRepo = {
+      find: jest.fn().mockResolvedValue([
+        { id: 20, resource_id: 1, public_id: 'v20', version: '2.0', status: 'published', recommended: 0, published_at: new Date('2026-02-01') },
+        { id: 10, resource_id: 1, public_id: 'v10', version: '1.0', status: 'published', recommended: 1, published_at: new Date('2026-01-01') },
+      ]),
+    };
+    const service = new ResourceReadAdapterService(
+      resourceRepo as any, versionRepo as any, { find: jest.fn().mockResolvedValue([]) } as any,
+      { find: jest.fn().mockResolvedValue([]) } as any, new ResourceLegacyProjectionService(),
+    );
+    const result = await service.getResourceV1(1);
+    expect(result?.latest_version?.public_id).toBe('v10');
+  });
+
   it('builds a stable launcher manifest from published versions', async () => {
     const resourceRepo = {
       findOne: jest.fn().mockResolvedValue({ id: 1, public_id: 'resource-abc', resource_kind: 'mod', is_public: 1, status: 'approved', deleted_at: null }),

@@ -1,7 +1,16 @@
 import {
+  MAX_AUTHOR_LENGTH,
   MAX_BLOCK_LENGTH,
+  MAX_COMPATIBILITY_LENGTH,
+  MAX_CONTENT_LANGUAGE_LENGTH,
   MAX_MAP_DIMENSION,
   MAX_MOD_FILTER_LENGTH,
+  MAX_PLANET_LENGTH,
+  MAX_RESOURCE_LIMIT,
+  MAX_SUPPORTED_VERSION_LENGTH,
+  MAX_TAG_LENGTH,
+  MAX_TAGS_LENGTH,
+  RESOURCE_SORT_VALUES,
   blockInvalid,
   isBlockFilterKind,
   isMapFilterKind,
@@ -15,6 +24,7 @@ import {
   normalizeResourceFilterParams,
   parseMapDimension,
   parseMapFilters,
+  planetInvalid,
   resourceListQuery,
 } from './query';
 import { RESOURCE_KINDS as resourceKinds } from '../display-labels';
@@ -434,4 +444,207 @@ test('the Mod keys are part of the list API whitelist', () => {
   expect(forwarded.get('required_mods')).toBe('alpha.mod');
   expect(forwarded.get('excluded_mods')).toBe('rival.mod');
   expect(forwarded.has('utm_source')).toBe(false);
+});
+
+/**
+ * Issue #53 ③: the backend list DTO validates values with `class-validator`
+ * (length limits, numeric types/ranges, kind/sort enums). SSR canonicalisation
+ * and the API boundary now apply the same value-domain rules so a hand-edited
+ * or stale share link is cleaned instead of turning the page into a 400 error
+ * state. Every normalisation stays idempotent (no redirect loop).
+ */
+test('SSR canonicalisation drops values outside the DTO value domain and is idempotent', () => {
+  const overlong = (length: number) => 'x'.repeat(length + 1);
+  const requested = new URLSearchParams();
+  requested.set('resource_kind', 'map');
+  requested.set('tag', overlong(MAX_TAG_LENGTH));
+  requested.set('tags', overlong(MAX_TAGS_LENGTH));
+  requested.set('author', overlong(MAX_AUTHOR_LENGTH));
+  requested.set('content_language', overlong(MAX_CONTENT_LANGUAGE_LENGTH));
+  requested.set('supported_version', overlong(MAX_SUPPORTED_VERSION_LENGTH));
+  requested.set('compatibility', overlong(MAX_COMPATIBILITY_LENGTH));
+  requested.set('planet', overlong(MAX_PLANET_LENGTH));
+  requested.set('category_id', 'abc');
+  requested.set('page', '0');
+  requested.set('limit', String(MAX_RESOURCE_LIMIT + 1));
+  requested.set('sort', 'bogus');
+  requested.set('order', 'sideways');
+  requested.set('width', '0');
+  requested.set('height', String(MAX_MAP_DIMENSION + 1));
+  requested.set('utm_source', 'weibo');
+
+  const normalized = normalizeResourceFilterParams(requested);
+
+  expect(normalized.get('resource_kind')).toBe('map');
+  for (const key of [
+    'tag', 'tags', 'author', 'content_language', 'supported_version', 'compatibility',
+    'planet', 'category_id', 'page', 'limit', 'sort', 'order', 'width', 'height',
+  ]) {
+    expect({ key, present: normalized.has(key) }).toEqual({ key, present: false });
+  }
+  // Unknown campaign keys stay in the browser URL; only the API boundary strips them.
+  expect(normalized.get('utm_source')).toBe('weibo');
+  // Running canonicalisation on its own output must be a no-op (single redirect).
+  expect(normalizeResourceFilterParams(normalized).toString()).toBe(normalized.toString());
+});
+
+test('SSR canonicalisation rejects non-integer numeric values instead of forwarding a 400', () => {
+  const normalized = normalizeResourceFilterParams(new URLSearchParams(
+    'resource_kind=schematic&page=abc&limit=1.5&category_id=abc&width=1.5&height=abc&block=router',
+  ));
+  expect(normalized.get('resource_kind')).toBe('schematic');
+  expect(normalized.get('block')).toBe('router');
+  for (const key of ['page', 'limit', 'category_id', 'width', 'height']) expect(normalized.has(key)).toBe(false);
+  expect(normalizeResourceFilterParams(normalized).toString()).toBe('resource_kind=schematic&block=router');
+});
+
+test('SSR canonicalisation keeps legal boundary values and normalises sort, order and whitespace', () => {
+  const requested = new URLSearchParams();
+  requested.set('resource_kind', 'map');
+  requested.set('page', '1');
+  requested.set('limit', String(MAX_RESOURCE_LIMIT));
+  requested.set('category_id', '3');
+  requested.set('tag', 't'.repeat(MAX_TAG_LENGTH));
+  requested.set('tags', 's'.repeat(MAX_TAGS_LENGTH));
+  requested.set('author', 'a'.repeat(MAX_AUTHOR_LENGTH));
+  requested.set('content_language', 'c'.repeat(MAX_CONTENT_LANGUAGE_LENGTH));
+  requested.set('supported_version', 'v'.repeat(MAX_SUPPORTED_VERSION_LENGTH));
+  requested.set('compatibility', 'k'.repeat(MAX_COMPATIBILITY_LENGTH));
+  requested.set('planet', 'p'.repeat(MAX_PLANET_LENGTH));
+  requested.set('width', String(MAX_MAP_DIMENSION));
+  requested.set('height', '1');
+  requested.set('required_mods', 'm'.repeat(MAX_MOD_FILTER_LENGTH));
+  requested.set('sort', 'rating_average');
+  requested.set('order', 'asc');
+  requested.set('cursor', 'opaque-cursor');
+  requested.set('search', '  reactor  ');
+  requested.set('status', 'approved');
+
+  const kept = normalizeResourceFilterParams(requested);
+
+  expect(kept.get('resource_kind')).toBe('map');
+  expect(kept.get('page')).toBe('1');
+  expect(kept.get('limit')).toBe('50');
+  expect(kept.get('category_id')).toBe('3');
+  expect(kept.get('tag')).toBe('t'.repeat(MAX_TAG_LENGTH));
+  expect(kept.get('tags')).toBe('s'.repeat(MAX_TAGS_LENGTH));
+  expect(kept.get('author')).toBe('a'.repeat(MAX_AUTHOR_LENGTH));
+  expect(kept.get('content_language')).toBe('c'.repeat(MAX_CONTENT_LANGUAGE_LENGTH));
+  expect(kept.get('supported_version')).toBe('v'.repeat(MAX_SUPPORTED_VERSION_LENGTH));
+  expect(kept.get('compatibility')).toBe('k'.repeat(MAX_COMPATIBILITY_LENGTH));
+  expect(kept.get('planet')).toBe('p'.repeat(MAX_PLANET_LENGTH));
+  expect(kept.get('width')).toBe('4096');
+  expect(kept.get('height')).toBe('1');
+  expect(kept.get('required_mods')).toBe('m'.repeat(MAX_MOD_FILTER_LENGTH));
+  expect(kept.get('sort')).toBe('rating_average');
+  expect(kept.get('order')).toBe('ASC');
+  expect(kept.get('cursor')).toBe('opaque-cursor');
+  expect(kept.get('search')).toBe('reactor');
+  expect(kept.get('status')).toBe('approved');
+  expect(normalizeResourceFilterParams(kept).toString()).toBe(kept.toString());
+});
+
+test('SSR canonicalisation removes an invalid resource_kind together with its dependent conditions', () => {
+  const normalized = normalizeResourceFilterParams(new URLSearchParams(
+    'resource_kind=bogus&planet=serpulo&required_mods=alpha.mod&excluded_mods=rival.mod&tag=campaign&utm_source=weibo',
+  ));
+  expect(normalized.has('resource_kind')).toBe(false);
+  expect(normalized.has('planet')).toBe(false);
+  expect(normalized.has('required_mods')).toBe(false);
+  expect(normalized.has('excluded_mods')).toBe(false);
+  // Unrelated valid conditions and campaign keys survive.
+  expect(normalized.get('tag')).toBe('campaign');
+  expect(normalized.get('utm_source')).toBe('weibo');
+  expect(normalizeResourceFilterParams(normalized).toString()).toBe(normalized.toString());
+});
+
+test('SSR canonicalisation drops empty known values and keeps an unrelated condition', () => {
+  const normalized = normalizeResourceFilterParams(new URLSearchParams('resource_kind=map&planet=&width=128&search=&tag=+&category_id=3'));
+  expect(normalized.has('planet')).toBe(false);
+  expect(normalized.has('search')).toBe(false);
+  expect(normalized.has('tag')).toBe(false);
+  expect(normalized.get('width')).toBe('128');
+  expect(normalized.get('category_id')).toBe('3');
+  expect(normalizeResourceFilterParams(normalized).toString()).toBe('resource_kind=map&width=128&category_id=3');
+});
+
+test('over-long planet values are dropped like over-long block values', () => {
+  const tooLong = 'p'.repeat(MAX_PLANET_LENGTH + 1);
+  const exact = 'p'.repeat(MAX_PLANET_LENGTH);
+  expect(planetInvalid(tooLong)).toBe(true);
+  expect(planetInvalid(exact)).toBe(false);
+  expect(planetInvalid('')).toBe(false);
+  expect(parseMapFilters('map', { planet: tooLong, width: '128' })).toEqual({ width: 128 });
+  expect(parseMapFilters('map', { planet: exact }).planet).toBe(exact);
+  expect(normalizeResourceFilterParams(new URLSearchParams(`resource_kind=map&planet=${tooLong}`)).has('planet')).toBe(false);
+});
+
+test('the list API boundary rejects invalid values and forwards valid boundary values', () => {
+  const invalid = resourceListQuery(new URLSearchParams(
+    `resource_kind=map&tag=${'t'.repeat(MAX_TAG_LENGTH + 1)}&tags=${'s'.repeat(MAX_TAGS_LENGTH + 1)}`
+    + `&author=${'a'.repeat(MAX_AUTHOR_LENGTH + 1)}&content_language=${'c'.repeat(MAX_CONTENT_LANGUAGE_LENGTH + 1)}`
+    + `&supported_version=${'v'.repeat(MAX_SUPPORTED_VERSION_LENGTH + 1)}&compatibility=${'k'.repeat(MAX_COMPATIBILITY_LENGTH + 1)}`
+    + `&planet=${'p'.repeat(MAX_PLANET_LENGTH + 1)}&required_mods=${'m'.repeat(MAX_MOD_FILTER_LENGTH + 1)}`
+    + '&page=0&limit=51&category_id=abc&sort=bogus&order=bogus&width=0&height=4097&utm_source=weibo',
+  ));
+  expect(invalid.toString()).toBe('resource_kind=map');
+
+  const valid = resourceListQuery(new URLSearchParams({
+    resource_kind: 'schematic',
+    page: '1',
+    limit: String(MAX_RESOURCE_LIMIT),
+    category_id: '3',
+    tag: 't'.repeat(MAX_TAG_LENGTH),
+    tags: 's'.repeat(MAX_TAGS_LENGTH),
+    author: 'a'.repeat(MAX_AUTHOR_LENGTH),
+    content_language: 'c'.repeat(MAX_CONTENT_LANGUAGE_LENGTH),
+    supported_version: 'v'.repeat(MAX_SUPPORTED_VERSION_LENGTH),
+    compatibility: 'k'.repeat(MAX_COMPATIBILITY_LENGTH),
+    block: 'b'.repeat(MAX_BLOCK_LENGTH),
+    width: String(MAX_MAP_DIMENSION),
+    height: '1',
+    required_mods: ' alpha.mod , alpha.mod ',
+    excluded_mods: 'rival.mod',
+    sort: RESOURCE_SORT_VALUES[3],
+    order: 'desc',
+    search: '  reactor  ',
+    status: 'approved',
+    cursor: 'cursor-1',
+    utm_source: 'weibo',
+  }));
+  for (const [key, value] of Object.entries({
+    resource_kind: 'schematic',
+    page: '1',
+    limit: '50',
+    category_id: '3',
+    tag: 't'.repeat(MAX_TAG_LENGTH),
+    tags: 's'.repeat(MAX_TAGS_LENGTH),
+    author: 'a'.repeat(MAX_AUTHOR_LENGTH),
+    content_language: 'c'.repeat(MAX_CONTENT_LANGUAGE_LENGTH),
+    supported_version: 'v'.repeat(MAX_SUPPORTED_VERSION_LENGTH),
+    compatibility: 'k'.repeat(MAX_COMPATIBILITY_LENGTH),
+    block: 'b'.repeat(MAX_BLOCK_LENGTH),
+    width: '4096',
+    height: '1',
+    required_mods: 'alpha.mod',
+    excluded_mods: 'rival.mod',
+    sort: 'download_count',
+    order: 'DESC',
+    search: 'reactor',
+    status: 'approved',
+    cursor: 'cursor-1',
+  })) {
+    expect({ key, value: valid.get(key) }).toEqual({ key, value });
+  }
+  expect(valid.has('utm_source')).toBe(false);
+});
+
+test('the list API boundary also enforces the kind-condition rule', () => {
+  const map = resourceListQuery(new URLSearchParams('resource_kind=map&planet=serpulo&block=router&required_mods=alpha.mod'));
+  expect(map.get('planet')).toBe('serpulo');
+  expect(map.get('required_mods')).toBe('alpha.mod');
+  expect(map.has('block')).toBe(false);
+
+  const bogus = resourceListQuery(new URLSearchParams('resource_kind=bogus&planet=serpulo&required_mods=alpha.mod'));
+  expect(bogus.toString()).toBe('');
 });

@@ -531,6 +531,8 @@ export interface Resource {
   rating_average?: number;
   is_public: boolean;
   status: string;
+  /** Server-side canonical latest published version pointer. */
+  latest_published_version_id?: number | null;
   reject_reason?: string | null;
   use_mfl: boolean;
   mfl_download_url: string | null;
@@ -628,6 +630,8 @@ export interface ResourceVersion {
   public_id?: string | null;
   resource_id: number;
   version: string;
+  status?: string | null;
+  recommended?: number | boolean;
   file_path: string | null;
   file_name: string | null;
   file_size: number;

@@ -26,7 +26,7 @@ import {
 import { FileInterceptor } from '@nestjs/platform-express';
 import { diskStorage } from 'multer';
 import { extname } from 'path';
-import { mkdirSync, createReadStream } from 'fs';
+import { mkdirSync } from 'fs';
 import { Response } from 'express';
 import { ResourcesService } from './resources.service';
 import { ResourceCategoryService } from './resource-categories.service';
@@ -71,6 +71,7 @@ import { ResourceFileProviderService } from './resource-file-provider.service';
 import { DownloadGrantService } from '../downloads/download-grant.service';
 import { DownloadEventsService } from '../downloads/download-events.service';
 import { observeStreamCompletion } from '@common/utils/stream-completion.util';
+import { createRangeReadStream, resolveFileRangeHeaders } from '@common/utils/byte-range.util';
 import { ResourceOperationsService } from './resource-operations.service';
 import { MAX_RESOURCE_SIZE } from './resource-upload.constants';
 export { MAX_RESOURCE_SIZE } from './resource-upload.constants';
@@ -700,10 +701,27 @@ export class ResourcesController {
     }
 
     const filePath = path.resolve(target.file_path);
+    let fileInfo: Awaited<ReturnType<typeof fs.stat>>;
     try {
-      await fs.access(filePath);
+      fileInfo = await fs.stat(filePath);
     } catch {
       throw new NotFoundException('File does not exist');
+    }
+    if (!fileInfo.isFile()) throw new NotFoundException('File does not exist');
+
+    const rangeResponse = resolveFileRangeHeaders({
+      size: fileInfo.size,
+      mtime: fileInfo.mtime,
+      contentHash: target.content_hash,
+      range: req?.headers?.range,
+    });
+    if (rangeResponse.status === 416) {
+      // Unsatisfiable range: answer 416 without crediting a download or
+      // opening the file. Returning undefined lets Nest send an empty body
+      // with the 416 status we just set.
+      res.status(416);
+      res.set(rangeResponse.headers);
+      return undefined;
     }
 
     await this.resourcesService.incrementDownload(id);
@@ -711,7 +729,9 @@ export class ResourcesController {
     res.set({
       'Content-Type': target.mime_type || 'application/octet-stream',
       'Content-Disposition': attachmentContentDisposition(target.file_name || 'file'),
+      ...rangeResponse.headers,
     });
+    if (rangeResponse.status === 206) res.status(206);
 
     // The recorded version/file pair must be the one the bytes actually came from.
     // Deciding that by whether the request carried `?version_id` is wrong: a bare
@@ -725,7 +745,7 @@ export class ResourcesController {
     const streamedVersionId = streamedPair?.version.id ?? null;
     const streamedFileId = streamedPair?.file.id ?? null;
 
-    const stream = createReadStream(filePath);
+    const stream = createRangeReadStream(filePath, rangeResponse.range);
     if (this.downloadEvents) {
       // The streamed branch is the only web path that can prove the bytes were
       // delivered: a finished body counts once, disconnects and read errors do not.

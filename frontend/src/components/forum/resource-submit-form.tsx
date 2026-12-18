@@ -425,7 +425,8 @@ export default function ResourceSubmitForm({
           <Puzzle className="mt-0.5 h-5 w-5 shrink-0 text-[var(--primary-text)]" />
           <div>
             <p className="text-sm font-semibold text-[var(--text)]">{t('resourceSubmit.kindRequired')}: {lockedKindLabel}</p>
-            <p className="mt-1 text-xs leading-5 text-[var(--text-muted)]">{t('resourceSubmit.modKindLocked')}</p>
+            <p className="mt-1 text-xs leading-5 text-[var(--text-muted)]">{t(initialResourceKind === 'mod' ? 'resourceSubmit.modKindLocked' : initialResourceKind === 'pack' ? 'resourceSubmit.packKindLocked' : 'resourceSubmit.kindLocked')}</p>
+            {initialResourceKind === 'pack' ? <p className="mt-1 text-xs leading-5 text-[var(--text-muted)]">{t('resourceSubmit.packKindHint')}</p> : null}
           </div>
         </div>
       ) : (

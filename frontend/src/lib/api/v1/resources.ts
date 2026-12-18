@@ -104,6 +104,32 @@ export type ResourceWorkbenchV2Version = {
   files: ResourceWorkbenchV2File[];
 };
 
+/** Published version summary returned by the public V2 version list. */
+export type ResourceV2PublicVersionSummary = Pick<
+  ResourceWorkbenchV2Version,
+  'public_id' | 'version' | 'display_version' | 'status' | 'release_channel' | 'recommended' | 'published_at'
+>;
+
+export type ResourceV2PublicVersionPage = {
+  items: ResourceV2PublicVersionSummary[];
+  pagination?: { next_cursor?: string | null; has_more?: boolean };
+};
+
+/** One fixed member of a Pack version. */
+export type PackVersionItem = {
+  resource_version_public_id: string | null;
+  resource_public_id: string | null;
+  resource_kind: string | null;
+  version: string | null;
+  sort_order: number;
+};
+
+export type PackVersionItemsResponse = {
+  pack_public_id: string;
+  pack_version_public_id: string;
+  items: PackVersionItem[];
+};
+
 export type ResourceWorkbenchV2Analysis = {
   kind: string;
   status: string;
@@ -791,6 +817,41 @@ export async function updateResourceWorkbenchV2(
   return requestV1<ResourceWorkbenchV2ResourcePatchResponse>(
     `/resources/${encodeURIComponent(publicId)}`,
     { method: 'PATCH', body: JSON.stringify(input) },
+  );
+}
+
+/** Read a Pack version's fixed resource-version membership (owner only, `resource.upload`). */
+export async function listPackVersionItems(
+  packPublicId: string,
+  versionPublicId: string,
+  options?: FetchV1Options,
+): Promise<PackVersionItemsResponse> {
+  return fetchV1<PackVersionItemsResponse>(
+    `/resources/${encodeURIComponent(packPublicId)}/versions/${encodeURIComponent(versionPublicId)}/pack-items`,
+    options,
+  );
+}
+
+/** Replace a Pack version's ordered membership before the Pack version is published. */
+export async function replacePackVersionItems(
+  packPublicId: string,
+  versionPublicId: string,
+  resourceVersionPublicIds: string[],
+): Promise<PackVersionItemsResponse> {
+  return requestV1<PackVersionItemsResponse>(
+    `/resources/${encodeURIComponent(packPublicId)}/versions/${encodeURIComponent(versionPublicId)}/pack-items`,
+    { method: 'PUT', body: JSON.stringify({ items: resourceVersionPublicIds.map((id) => ({ resource_version_public_id: id })) }) },
+  );
+}
+
+/** List the published versions of a public Resource (used when choosing Pack members). */
+export async function listResourcePublicVersionsV2(
+  publicId: string,
+  options?: FetchV1Options,
+): Promise<ResourceV2PublicVersionPage> {
+  return fetchV1<ResourceV2PublicVersionPage>(
+    `/resources/${encodeURIComponent(publicId)}/versions?limit=100`,
+    options,
   );
 }
 

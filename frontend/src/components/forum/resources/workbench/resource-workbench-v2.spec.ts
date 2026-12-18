@@ -13,6 +13,7 @@ import {
   getResourceWorkbenchV2ModIndex,
   getResourceWorkbenchV2KindTabData,
   getResourceWorkbenchV2,
+  listPackVersionItems,
   submitResourceV2MapFeedback,
   submitResourceV2ModCompatibilityReport,
   submitResourceV2ModConflict,
@@ -43,6 +44,7 @@ jest.mock('@/lib/api/v1/resources', () => ({
   ...jest.requireActual('@/lib/api/v1/resources'),
   getResourceWorkbenchV2: jest.fn(),
   getResourceWorkbenchV2Analysis: jest.fn(),
+  listPackVersionItems: jest.fn(),
   getResourceWorkbenchV2ModContents: jest.fn(),
   getResourceWorkbenchV2ModIndex: jest.fn(),
   getResourceWorkbenchV2KindTabData: jest.fn(),
@@ -278,6 +280,7 @@ jest.mock('next/link', () => {
 });
 
 const mockGetWorkbench = getResourceWorkbenchV2 as jest.MockedFunction<typeof getResourceWorkbenchV2>;
+const mockListPackItems = listPackVersionItems as jest.MockedFunction<typeof listPackVersionItems>;
 const mockGetAnalysis = getResourceWorkbenchV2Analysis as jest.MockedFunction<typeof getResourceWorkbenchV2Analysis>;
 const mockGetModContents = getResourceWorkbenchV2ModContents as jest.MockedFunction<typeof getResourceWorkbenchV2ModContents>;
 const mockGetModIndex = getResourceWorkbenchV2ModIndex as jest.MockedFunction<typeof getResourceWorkbenchV2ModIndex>;
@@ -442,6 +445,7 @@ describe('ResourceWorkbenchV2', () => {
 
   beforeEach(() => {
     mockGetWorkbench.mockReset();
+    mockListPackItems.mockReset().mockResolvedValue({ pack_public_id: '', pack_version_public_id: '', items: [] });
     mockGetAnalysis.mockReset().mockResolvedValue(null);
     mockGetModContents.mockReset().mockResolvedValue({ items: [], pagination: { next_cursor: null, has_more: false } });
     mockGetModIndex.mockReset().mockResolvedValue({
@@ -899,5 +903,28 @@ describe('ResourceWorkbenchV2', () => {
       source_version_public_id: 'map-version-1',
       target_version_public_id: '66666666-6666-4666-8666-666666666666',
     });
+  });
+
+  it('renders the Pack items panel for Pack resources and loads the selected version membership', async () => {
+    const base = workbench('mod');
+    const fixture = workbench('mod', {
+      resource: { ...base.resource, resource_kind: 'pack', title: 'Example pack' },
+      permissions: { role: 'owner', can_manage: true },
+      versions: [{ ...version('pack-version', '1.0.0', 1), status: 'pending_review', published_at: null }],
+    });
+    mockListPackItems.mockResolvedValue({
+      pack_public_id: fixture.resource.public_id,
+      pack_version_public_id: 'pack-version',
+      items: [{ resource_version_public_id: 'member-version', resource_public_id: 'member-resource', resource_kind: 'map', version: '2.0.0', sort_order: 0 }],
+    });
+    await mount(fixture);
+    const publishNav = Array.from(container.querySelectorAll('nav button')).find((button) => button.textContent === 'Publish');
+    await click(publishNav || null);
+    await act(async () => { await Promise.resolve(); await Promise.resolve(); });
+
+    expect(mockListPackItems).toHaveBeenCalledWith(fixture.resource.public_id, 'pack-version');
+    expect(container.querySelector('[data-testid="pack-items-panel"]')).not.toBeNull();
+    expect(container.textContent).toContain('member-resource');
+    expect(container.textContent).toContain('member-version');
   });
 });

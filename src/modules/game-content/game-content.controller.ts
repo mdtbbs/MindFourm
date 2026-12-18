@@ -4,8 +4,8 @@ import {
 } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { diskStorage } from 'multer';
-import { createReadStream, mkdirSync } from 'fs';
-import { unlink } from 'fs/promises';
+import { mkdirSync } from 'fs';
+import { stat, unlink } from 'fs/promises';
 import { extname, resolve } from 'path';
 import { Response } from 'express';
 import { ApiBearerAuth, ApiBody, ApiConsumes, ApiOperation, ApiParam, ApiQuery, ApiTags, ApiOkResponse } from '@nestjs/swagger';
@@ -16,6 +16,7 @@ import { RateLimit } from '@common/decorators/rate-limit.decorator';
 import { SkipPhoneVerification } from '@common/decorators/skip-phone-verification.decorator';
 import { assertSafeUploadedFile } from '@common/utils/upload-safety.util';
 import { observeStreamCompletion } from '@common/utils/stream-completion.util';
+import { createRangeReadStream, resolveFileRangeHeaders } from '@common/utils/byte-range.util';
 import { getClientIp } from '@common/utils/client-context.util';
 import { GameContentAuthGuard, GameContentRequiredAuthGuard } from './game-content-auth.guard';
 import { OAuthScopeDocumentation, OAuthScopeIfBearer } from '@common/decorators/oauth-protected.decorator';
@@ -125,23 +126,43 @@ export class GameContentController {
         : this.gameContent.recordDownloadLifecycle(target, event, context.userId, context.clientType, platform, context.clientVersion);
       return record.catch((error) => this.logger.warn(`Download ${event} analytics persistence failed: ${(error as Error).message}`));
     };
-    await logLifecycle('started');
     if (target.externalUrl) {
+      await logLifecycle('started');
       // Each request must pass through the forum's grant ledger, including
       // Range retries. Caching the redirect would bypass that accounting.
       res.setHeader('Cache-Control', 'private, no-store');
       return res.redirect(target.externalUrl);
     }
     if (!target.path) throw new BadRequestException({ code: 'RESOURCE_NOT_AVAILABLE', message: '地图文件暂不可用' });
+    let fileInfo: Awaited<ReturnType<typeof stat>>;
+    try {
+      fileInfo = await stat(target.path);
+    } catch {
+      throw new BadRequestException({ code: 'RESOURCE_NOT_AVAILABLE', message: '地图文件暂不可用' });
+    }
+    if (!fileInfo.isFile()) throw new BadRequestException({ code: 'RESOURCE_NOT_AVAILABLE', message: '地图文件暂不可用' });
+    const hash = target.file?.content_hash || target.version?.content_hash || target.resource.content_hash;
+    const rangeResponse = resolveFileRangeHeaders({
+      size: fileInfo.size,
+      mtime: fileInfo.mtime,
+      contentHash: hash,
+      range: req?.headers?.range,
+    });
+    if (rangeResponse.status === 416) {
+      // Unsatisfiable range: answer 416 without claiming the transfer started.
+      res.status(416);
+      res.set(rangeResponse.headers);
+      return undefined;
+    }
+    await logLifecycle('started');
     res.set({
       'Content-Type': target.file?.mime_type || target.version?.mime_type || target.resource.mime_type || 'application/octet-stream',
       'Content-Disposition': attachmentContentDisposition(target.file?.original_filename || target.version?.file_name || target.resource.file_name || 'map.msav'),
-      'Content-Length': String(target.size),
       'Cache-Control': 'private, no-store',
+      ...rangeResponse.headers,
     });
-    const hash = target.file?.content_hash || target.version?.content_hash || target.resource.content_hash;
-    if (hash) res.setHeader('ETag', `"${hash}"`);
-    const stream = createReadStream(target.path);
+    if (rangeResponse.status === 206) res.status(206);
+    const stream = createRangeReadStream(target.path, rangeResponse.range);
     observeStreamCompletion(stream, res, (event) => void logLifecycle(event));
     return new StreamableFile(stream);
   }

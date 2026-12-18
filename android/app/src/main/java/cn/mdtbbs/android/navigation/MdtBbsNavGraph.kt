@@ -66,7 +66,7 @@ object MdtBbsDestination {
     fun thread(id: String) = "thread/${Uri.encode(id)}"
     fun categoryThreads(id: String) = "category/${Uri.encode(id)}"
     fun login(destination: String? = null) = "login?destination=${Uri.encode(destination.orEmpty())}"
-    fun resource(id: Long) = "resource/$id"
+    fun resource(id: String) = "resource/${Uri.encode(id)}"
     fun notice(id: String) = "notice/${Uri.encode(id)}"
     fun publicUser(id: Long) = "user/$id"
 }
@@ -110,7 +110,7 @@ fun MdtBbsNavHost(
             composable(MdtBbsDestination.BOOKMARKS) { BookmarksRoute(onBack = { navController.popBackStack() }, onLogin = { navController.navigate(MdtBbsDestination.login(MdtBbsDestination.BOOKMARKS)) }, onThread = { id -> navController.navigate(MdtBbsDestination.thread(id)) }) }
             composable(MdtBbsDestination.LANLINK_ROOMS) { LanLinkRoomsRoute(onBack = { navController.popBackStack() }) }
             composable(MdtBbsDestination.RESOURCES) { ResourcesRoute(onBack = { navController.popBackStack() }, onResource = { navController.navigate(MdtBbsDestination.resource(it)) }) }
-            composable(MdtBbsDestination.RESOURCE_PATTERN) { entry -> ResourceDetailRoute(entry.arguments?.getString("resourceId")?.toLongOrNull() ?: return@composable, onBack = { navController.popBackStack() }) }
+            composable(MdtBbsDestination.RESOURCE_PATTERN) { entry -> ResourceDetailRoute(entry.arguments?.getString("resourceId") ?: return@composable, onBack = { navController.popBackStack() }) }
             composable(MdtBbsDestination.NOTICES) { NoticesRoute(onBack = { navController.popBackStack() }, onNotice = { navController.navigate(MdtBbsDestination.notice(it)) }) }
             composable(MdtBbsDestination.NOTICE_PATTERN) { entry -> NoticeDetailRoute(entry.arguments?.getString("noticeId") ?: return@composable, onBack = { navController.popBackStack() }) }
             composable(MdtBbsDestination.PROFILE_SETTINGS) { ProfileSettingsRoute(onBack = { navController.popBackStack() }) }

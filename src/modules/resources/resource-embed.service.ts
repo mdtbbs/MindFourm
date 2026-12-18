@@ -1,4 +1,5 @@
 import { Injectable, Optional } from '@nestjs/common';
+import { selectLatestPublishedVersion } from './resource-latest-version.util';
 import { DataSource } from 'typeorm';
 import {
   extractTiptapText,
@@ -218,7 +219,8 @@ export class ResourceEmbedService {
     if (!isPublic && !canPreview) return this.unavailable(String(row.public_id), null, 'not_public');
     if (!isPublic && !OWNER_VISIBLE_STATUSES.has(String(row.status))) return this.unavailable(String(row.public_id), null, 'rejected');
 
-    const published = versions.find((version) => version.status === 'published');
+    const published = selectLatestPublishedVersion(row, versions, { requirePublicId: true })
+      || versions.find((version) => version.status === 'published' && Boolean(version.public_id));
     const requested = requestedVersionPublicId
       ? versions.find((version) => version.public_id === requestedVersionPublicId && (!isPublic || version.status === 'published'))
       : null;

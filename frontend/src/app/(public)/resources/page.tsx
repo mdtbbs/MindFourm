@@ -161,6 +161,7 @@ export default async function ResourcesPage({
     mod: '/resources/submit/mod',
     map: '/resources/submit/map',
     schematic: '/resources/submit/schematic',
+    pack: '/resources/submit/pack',
   };
   const selectedKindSubmitHref = resourceKind ? submitHrefByKind[resourceKind] : undefined;
   const selectedKindSubmitLabel = resourceKind === 'mod'
@@ -169,7 +170,9 @@ export default async function ResourcesPage({
       ? translate(locale, 'resourceSubmit.mapSubmit')
       : resourceKind === 'schematic'
         ? translate(locale, 'resourceSubmit.schematicSubmit')
-        : undefined;
+        : resourceKind === 'pack'
+          ? translate(locale, 'resourceSubmit.packSubmit')
+          : undefined;
 
   return <div className="content-width-resources mx-auto min-w-0 px-4 py-6 sm:px-6 sm:py-8 lg:px-8">
     <div className="mb-6 flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">

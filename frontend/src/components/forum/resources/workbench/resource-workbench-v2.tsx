@@ -23,6 +23,7 @@ import { playerLabel } from './player-labels';
 import ResourcePreviewViewer from './resource-preview-viewer';
 import ResourceProfileEditor from './resource-profile-editor';
 import ResourceReleaseForm from './resource-release-form';
+import PackItemsPanel from './pack-items-panel';
 import ResourceCommunityInteractions from './resource-community-interactions';
 import ResourceKindDataWorkspace from './resource-kind-data-workspace';
 import ModWorkbenchPanel from './mod-workbench-panel';
@@ -624,7 +625,14 @@ export default function ResourceWorkbenchV2({ publicId }: { publicId: string }) 
 
           {activeSection === 'publish' && <div className="space-y-4">
             <FoldCard title={t('resourceWorkbenchV2.publishWorkflow')} open>
-              {['mod', 'map', 'schematic'].includes(resource.resource_kind)
+              {resource.resource_kind === 'pack'
+                ? <PackItemsPanel
+                    packPublicId={resource.public_id}
+                    versions={workbench.versions}
+                    selectedVersionPublicId={selectedVersion?.public_id}
+                    isOwner={workbench.permissions.role === 'owner'}
+                  />
+                : ['mod', 'map', 'schematic'].includes(resource.resource_kind)
                 ? canPublish
                   ? <ResourceReleaseForm workbench={workbench} onReleased={(result) => { void refreshWorkbench(result.version.public_id).catch((caught) => setError(caught instanceof Error ? caught.message : t('resourceWorkbenchV2.loadFailed'))); }} />
                   : workbench.permissions.can_manage

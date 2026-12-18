@@ -28,6 +28,7 @@ import { ConfigService } from '@nestjs/config';
 import { RedisService } from '@database/redis.service';
 import { GameContentUploadSessionService } from './game-content-upload-session.service';
 import { GameContentUploadSession } from '@entities/game-content-upload-session.entity';
+import { LATEST_PUBLISHED_VERSION_ORDER_OBJECT } from '../resources/resource-latest-version.util';
 
 export type GameResourceType = 'blueprint' | 'map';
 type Viewer = Pick<User, 'id' | 'role'> | null;
@@ -349,9 +350,12 @@ export class GameContentService {
       });
       if (pointed) return pointed;
     }
+    // Same canonical order as the shared latest-version helper (recommended,
+    // COALESCE(published_at, created_at), revision, id) so this entry point
+    // agrees with V1/V2/Web when the pointer is absent or stale.
     return this.versions.findOne({
       where: { resource_id: resource.id, status: 'published' },
-      order: { published_at: 'DESC', created_at: 'DESC', revision: 'DESC', id: 'DESC' },
+      order: LATEST_PUBLISHED_VERSION_ORDER_OBJECT,
     });
   }
 

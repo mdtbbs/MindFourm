@@ -77,7 +77,15 @@ export default function ResourceDetail({ resource, selectedVersionPublicId }: Re
   const selectedVersion = selectedVersionPublicId
     ? resource.versions?.find((version) => version.public_id === selectedVersionPublicId)
     : undefined;
-  const primaryVersion = selectedVersion || resource.versions?.[0];
+  // Prefer the owner-selected version, then the server's latest published
+  // pointer (same target the bare download route streams), then any published
+  // version, and only then the first row as a last resort.
+  const pointedLatestVersion = resource.latest_published_version_id != null
+    ? resource.versions?.find((version) => Number(version.id) === Number(resource.latest_published_version_id))
+    : undefined;
+  const primaryVersion = selectedVersion || pointedLatestVersion
+    || resource.versions?.find((version) => version.status === 'published')
+    || resource.versions?.[0];
   const editorHref = resource.public_id && (isSchematic || isMap)
     ? `/tools/${isSchematic ? 'blueprint-editor' : 'map-editor'}?resource=${encodeURIComponent(resource.public_id)}${primaryVersion?.public_id ? `&version=${encodeURIComponent(primaryVersion.public_id)}` : ''}`
     : null;

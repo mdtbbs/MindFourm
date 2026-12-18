@@ -24,6 +24,8 @@ import { persistRendererAnalysis } from './v2/resource-version-analysis.persiste
 import { diffStructuredVersion, type StructuredVersionSnapshot } from './analyzers/resource-version-diff';
 import { ResourcePreviewService } from './resource-preview.service';
 import { ResourceStorageClientService } from './resource-storage-client.service';
+import { ResourceAggregateService } from './resource-aggregate.service';
+import { LATEST_PUBLISHED_VERSION_ORDER_OBJECT } from './resource-latest-version.util';
 
 export interface DirectVersionCompletionContext {
   versionId: number;
@@ -45,6 +47,7 @@ export class ResourceVersionService {
     @Optional() private readonly storage?: ResourceStorageService,
     @Optional() private readonly resClient?: ResourceStorageClientService,
     @Optional() private readonly previews?: ResourcePreviewService,
+    @Optional() private readonly resourceAggregate?: ResourceAggregateService,
   ) {}
 
   private async saveEntityBatches(manager: any, target: unknown, values: unknown[], batchSize = 500): Promise<void> {
@@ -770,5 +773,24 @@ export class ResourceVersionService {
     }
     await this.deleteStoredFile(version.file_path);
     if (version.content_hash) await this.resourcesService.releaseContentHashClaim(version.content_hash);
+    // A deleted published version (or the current pointer target) may have
+    // been the resource's latest release. Recompute the pointer through the
+    // shared aggregate rule so Web/V1/V2/game-content never stay pinned to a
+    // row that no longer exists.
+    if (this.resourceAggregate && (version.status === 'published' || Number(resource.latest_published_version_id) === Number(version.id))) {
+      await this.resourceAggregate.refreshLatestPublishedVersion(resourceId);
+      if (version.status === 'published' && Number(resource.latest_published_version_id) === Number(version.id)) {
+        // Keep the legacy denormalized columns aligned with the refreshed
+        // pointer: the new latest version's file becomes the resource default.
+        const latest = await this.versionRepository.findOne({ where: { resource_id: resourceId, status: 'published' as any }, order: LATEST_PUBLISHED_VERSION_ORDER_OBJECT });
+        await this.resourceRepository.update(resourceId, latest ? {
+          file_path: latest.file_path as any,
+          file_name: latest.file_name as any,
+          file_size: latest.file_size as any,
+          mime_type: latest.mime_type as any,
+          content_hash: latest.content_hash as any,
+        } : { file_path: null as any, file_name: null as any, file_size: 0 as any, mime_type: null as any, content_hash: null as any });
+      }
+    }
   }
 }
