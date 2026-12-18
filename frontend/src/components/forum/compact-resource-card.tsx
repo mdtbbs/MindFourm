@@ -1,6 +1,8 @@
 import Link from 'next/link';
 import { Blocks, FileArchive, Map as MapIcon, Package } from 'lucide-react';
-import { resourceKindLabel } from '@/lib/display-labels';
+import { resourceKindLabelKey } from '@/lib/display-labels';
+import { translate, type Locale } from '@/i18n';
+import { siteProfile } from '@/config/site-profile';
 import SearchHighlight from './search-highlight';
 
 export interface CompactResource {
@@ -16,7 +18,8 @@ export interface CompactResource {
   category_name?: string | null;
 }
 
-export default function CompactResourceCard({ resource, highlightTerm }: { resource: CompactResource; highlightTerm?: string }) {
+export default function CompactResourceCard({ resource, highlightTerm, locale = siteProfile.localization.defaultLocale }: { resource: CompactResource; highlightTerm?: string; locale?: Locale }) {
+  const t = (key: string, values?: Record<string, string | number>) => translate(locale, key, values);
   const isMap = resource.resource_kind === 'map';
   const isSchematic = resource.resource_kind === 'schematic';
   const Icon = isMap ? MapIcon : isSchematic ? FileArchive : ['development_tool', 'server_plugin'].includes(resource.resource_kind || '') ? Blocks : Package;
@@ -29,10 +32,10 @@ export default function CompactResourceCard({ resource, highlightTerm }: { resou
     <span className="min-w-0 flex-1">
       <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5">
         <span className="truncate text-sm font-semibold text-[var(--text)] group-hover:text-[var(--primary-text)]">{highlightTerm ? <SearchHighlight text={resource.title} query={highlightTerm} /> : resource.title}</span>
-        <span className="shrink-0 text-xs text-[var(--text-muted)]">{resourceKindLabel(resource.resource_kind)}</span>
+        <span className="shrink-0 text-xs text-[var(--text-muted)]">{t(resourceKindLabelKey(resource.resource_kind))}</span>
       </span>
       {resource.description && <span className="mt-1 block line-clamp-1 text-xs text-[var(--text-secondary)]">{highlightTerm ? <SearchHighlight text={resource.description} query={highlightTerm} /> : resource.description}</span>}
-      <span className="mt-1 block truncate text-xs text-[var(--text-muted)]">{[resource.version ? `资源版本 ${resource.version}` : null, resource.category_name, resource.author_name || resource.username].filter(Boolean).join(' · ') || '查看资源详情'}</span>
+      <span className="mt-1 block truncate text-xs text-[var(--text-muted)]">{[resource.version ? t('cards.resourceVersionLabel', { version: resource.version }) : null, resource.category_name, resource.author_name || resource.username].filter(Boolean).join(' · ') || t('navigation.resourceDetails')}</span>
     </span>
   </Link>;
 }

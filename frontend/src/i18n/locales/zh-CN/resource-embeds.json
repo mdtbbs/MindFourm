@@ -8,7 +8,7 @@
       "schematic": "蓝图",
       "map": "地图",
       "mod": "Mod",
-      "pack": "整合包",
+      "pack": "资源包",
       "resource": "资源"
     },
     "card": {
@@ -42,14 +42,14 @@
       "logicBadge": "含逻辑",
       "viewLogic": "查看内置 mlog",
       "compareVersions": "版本对比",
-      "copySchematic": "一键复制蓝图代码",
+      "copySchematic": "复制蓝图代码",
       "copying": "正在复制…",
       "copied": "蓝图代码已复制",
       "copyFailed": "复制失败，请检查权限或网络后重试",
       "copyNotSchematic": "下载内容不是蓝图文件",
       "copyUnavailable": "该资源当前无法复制",
-      "openBlueprintEditor": "在编辑器 Fork",
-      "openMapEditor": "在地图编辑器查看/Fork",
+      "openBlueprintEditor": "在编辑器中创建副本",
+      "openMapEditor": "在地图编辑器中查看或创建副本",
       "openResource": "打开资源页面",
       "actions": "资源卡片操作"
     },

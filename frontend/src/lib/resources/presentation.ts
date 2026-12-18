@@ -57,12 +57,12 @@ export function resourceCardFacts(resource: Resource): Array<{ label: string; va
     if (modes.length) facts.push({ label: 'editor.modeLabel', value: modes.slice(0, 2).join('、') });
     if (typeof metadata.planet === 'string' && metadata.planet) facts.push({ label: 'editor.planetLabel', value: metadata.planet });
     if (typeof metadata.spawns === 'number') facts.push({ label: 'editor.spawnsLabel', value: String(metadata.spawns) });
-    else if (typeof metadata.core_count === 'number') facts.push({ label: 'editor.coresUnit', value: String(metadata.core_count) });
+    else if (typeof metadata.core_count === 'number') facts.push({ label: 'editor.coresLabel', value: String(metadata.core_count) });
   } else if (resource.resource_kind === 'schematic') {
     if (dimensions) facts.push({ label: 'editor.schematicSizeLabel', value: dimensions });
     const blocks = typeof metadata.block_count === 'number' ? metadata.block_count : metadata.blocks;
     if (typeof blocks === 'number') facts.push({ label: 'editor.blocksLabel', value: blocks.toLocaleString() });
-    if (typeof metadata.net_power === 'number') facts.push({ label: 'editor.netPowerUnit', value: metadata.net_power.toLocaleString() });
+    if (typeof metadata.net_power === 'number') facts.push({ label: 'editor.netPowerLabel', value: metadata.net_power.toLocaleString() });
     if (typeof metadata.planet === 'string' && metadata.planet) facts.push({ label: 'editor.planetLabel', value: metadata.planet });
   } else if (resource.resource_kind === 'mod') {
     const modVersion = typeof metadata.version === 'string' ? metadata.version : resourceVersionLabel(resource);
@@ -87,6 +87,20 @@ export function resourceCardFacts(resource: Resource): Array<{ label: string; va
     if (version) facts.push({ label: 'editor.resourceVersionLabel', value: version });
   }
   return facts;
+}
+
+/**
+ * Render a fact value with its localized unit. `label` stays a plain label key
+ * (e.g. "Cores"), while count and rate facts carry the unit in the value copy
+ * (`{count}` / `{value}` templates) so no Chinese text leaks into the data.
+ */
+export function renderResourceFactValue(
+  t: (key: string, values?: Record<string, string | number>) => string,
+  fact: { label: string; value: string },
+): string {
+  if (fact.label === 'editor.coresLabel') return t('editor.coresUnit', { count: fact.value });
+  if (fact.label === 'editor.netPowerLabel') return t('editor.netPowerUnit', { value: fact.value });
+  return fact.value;
 }
 
 export function formatResourceSize(bytes: number): string {

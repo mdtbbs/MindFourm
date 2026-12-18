@@ -520,7 +520,7 @@ function renderHome(forumVersion: string): string {
       <div class="stat"><span>API 契约</span><strong>${escapeHtml(API_V1_VERSION)}</strong></div>
       <div class="stat"><span>API 地址</span><strong>mdtbbs.cn/api/v1</strong></div>
     </div>
-    ${callout('info', '先检查服务能力', `客户端启动后先请求 ${inlineCode('GET /api/v1/capabilities')}。如果服务端关闭某项能力，客户端应隐藏对应入口，不要靠接口报错来猜。`)}
+    ${callout('info', '先检查服务能力', `客户端启动后先请求 ${inlineCode('GET /api/v1/capabilities')}。如果服务端关闭某项能力，客户端应隐藏对应入口，不要依赖接口报错后再禁用。`)}
     ${section('常见开发场景', `
       <div class="cards">
         <a class="card" href="/api/v1/docs/game-content"><strong>游戏内蓝图与地图浏览</strong><span>搜索、预览、导入蓝图，浏览和下载地图，也可以提交内容。</span></a>
@@ -599,7 +599,7 @@ function guidePages(): Record<string, DocPage> {
 
   const oauth = `
     <div class="eyebrow">MindAuth 授权</div><h1>第三方客户端登录</h1>
-    <p class="lead">新做的桌面端、Android、Mindustry Mod、启动器和其他第三方客户端都走这一套。应用只拿公开的 <code>client_id</code>，不发 <code>client_secret</code>。</p>
+    <p class="lead">桌面端、Android 应用、Mindustry Mod、启动器和其他第三方客户端均使用这套流程。应用只持有公开的 <code>client_id</code>，无需发送 <code>client_secret</code>。</p>
     ${section('在哪里申请', `<p>登录 <a href="https://auth.mdtbbs.cn/developer">MindAuth 开发者中心</a>创建应用，填写名称、说明、主页、重定向地址和所需权限范围。应用通过审核后会得到 <code>client_id</code>。</p><p>账号注册仍在 <a href="https://auth.mdtbbs.cn/register">MindAuth</a> 完成。密码、验证码和风控都由账号系统处理，第三方客户端不应自行接管。</p>`, 'apply')}
     ${section('接入流程', '<ol><li>生成随机 <code>state</code> 和 PKCE <code>code_verifier</code>。</li><li>计算 <code>code_challenge = BASE64URL(SHA256(code_verifier))</code>。</li><li>用系统浏览器打开 MindAuth <code>/api/authorize</code>。</li><li>回调后先校验 <code>state</code>，再用授权码和原始校验值请求 <code>/api/token</code>。</li><li>取得访问令牌后，以 <code>Authorization: Bearer</code> 调用论坛 <code>/api/v1/*</code>。</li></ol>', 'flow')}
     ${section('重定向地址', `${table(['客户端', '写法', '要求'], [
@@ -716,8 +716,8 @@ Content-Type: application/json
   const gameContent = `
     <div class="eyebrow">Mindustry</div><h1>游戏内容 API</h1>
     <p class="lead"><code>/api/v1/game-content</code> 提供蓝图和地图的浏览、搜索、预览、下载与上传能力，适合游戏内 Mod、启动器、桌面工具和移动端。</p>
-    ${section('能拿来做什么', '<ul><li><strong>游戏内资源浏览器：</strong>直接在 Mindustry Mod 里展示地图和蓝图。</li><li><strong>启动器内容页：</strong>搜索、筛选并预览社区地图和蓝图。</li><li><strong>地图管理器：</strong>读取详情后下载地图原文件。</li><li><strong>第三方投稿工具：</strong>登录后上传地图并完成提交。</li></ul>', 'use-cases')}
-    ${section('示例：做一个地图列表', `<p>这个请求适合“最新地图”、地图选择器和启动器内容页。拿到列表后，再用详情或下载接口继续处理。</p>${codeTabs(makeCodeSamples('GET', '/v1/game-content/maps?limit=20', {}))}`, 'example')}
+    ${section('适用场景', '<ul><li><strong>游戏内资源浏览器：</strong>直接在 Mindustry Mod 里展示地图和蓝图。</li><li><strong>启动器内容页：</strong>搜索、筛选并预览社区地图和蓝图。</li><li><strong>地图管理器：</strong>读取详情后下载地图原文件。</li><li><strong>第三方投稿工具：</strong>登录后上传地图并完成提交。</li></ul>', 'use-cases')}
+    ${section('示例：获取地图列表', `<p>这个请求适合“最新地图”、地图选择器和启动器内容页。获取列表后，可继续调用详情或下载接口。</p>${codeTabs(makeCodeSamples('GET', '/v1/game-content/maps?limit=20', {}))}`, 'example')}
     ${section('浏览与详情', table(['方法', '路径', '说明'], [
       ['GET', inlineCode('/api/v1/game-content/meta'), '能力与上传限制'],
       ['GET', inlineCode('/api/v1/game-content/blueprints'), '蓝图列表'],
@@ -737,7 +737,7 @@ Content-Type: application/json
   const resources = `
     <div class="eyebrow">公开资源</div><h1>资源中心 API</h1>
     <p class="lead">资源中心 API 是论坛资源页、启动器和其他客户端共用的稳定资源模型，覆盖资源详情、版本、清单、预览和文件下载。</p>
-    ${section('能拿来做什么', '<ul><li><strong>第三方启动器：</strong>展示 Mod、工具等资源并读取版本信息。</li><li><strong>自动更新：</strong>通过资源清单、版本和文件摘要判断是否需要下载。</li><li><strong>资源管理器：</strong>展示详情、预览以及可安装文件。</li><li><strong>投稿客户端：</strong>通过草稿流程创建草稿、上传内容并提交。</li></ul>', 'use-cases')}
+    ${section('适用场景', '<ul><li><strong>第三方启动器：</strong>展示 Mod、工具等资源并读取版本信息。</li><li><strong>自动更新：</strong>通过资源清单、版本和文件摘要判断是否需要下载。</li><li><strong>资源管理器：</strong>展示详情、预览以及可安装文件。</li><li><strong>投稿客户端：</strong>通过草稿流程创建草稿、上传内容并提交。</li></ul>', 'use-cases')}
     ${section('示例：读取资源列表', `<p>适合启动器首页、资源浏览页和搜索结果页。列表中的稳定 <code>public_id</code> 可以继续用于详情、资源清单和下载流程。</p>${codeTabs(makeCodeSamples('GET', '/v1/resources?limit=20', {}))}`, 'example')}
     ${section('稳定身份', '<p><code>public_id</code> 是资源、版本与文件的外部稳定身份。数字数据库 ID 属于实现细节，不应由第三方客户端持久化。</p>', 'identity')}
     ${section('公开读取', table(['方法', '路径', '说明'], [

@@ -50,7 +50,7 @@ describe('WaveEditor contract', () => {
     expect(markup).toContain('间隔');
     expect(markup).toContain('初始数量');
     expect(markup).toContain('数量上限');
-    expect(markup).toContain('每增加一单位需几次出场');
+    expect(markup).toContain('每增加一个单位所需波次');
     expect(markup).toContain('初始护盾');
     expect(markup).toContain('展开高级字段');
     expect(markup).toContain('min-h-11');

@@ -1,9 +1,9 @@
 {
   "profileEdit": {
-    "loadFailed": "加载失败",
+    "loadFailed": "个人资料加载失败",
     "emptyName": "昵称不能为空",
     "saved": "资料已保存",
-    "saveFailed": "保存失败",
+    "saveFailed": "个人资料保存失败",
     "avatarPending": "头像已上传，等待管理员审核",
     "avatarUpdated": "头像已更新",
     "avatarRemoved": "头像已删除",
@@ -76,7 +76,7 @@
     "close": "关闭",
     "description": "拉黑后对方将无法向你发送私信。你可以随时在“设置 → 拉黑列表”中取消。",
     "reason": "原因（可选，仅自己可见）",
-    "reasonPlaceholder": "方便日后回顾为什么拉黑",
+    "reasonPlaceholder": "添加仅自己可见的备注，方便日后查看",
     "cancel": "取消",
     "processing": "处理中…",
     "confirm": "确认拉黑"
