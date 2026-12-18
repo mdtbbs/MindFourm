@@ -61,7 +61,7 @@
     "@nestjs/core": "^10.4.0",
     "@nestjs/jwt": "^10.2.0",
     "@nestjs/platform-express": "^10.4.0",
-    "@nestjs/platform-ws": "^10.4.22",
+    "@nestjs/platform-ws": "^12.7.3",
     "@nestjs/schedule": "^4.1.0",
     "@nestjs/serve-static": "^4.0.2",
     "@nestjs/swagger": "^7.4.2",
@@ -84,7 +84,7 @@
     "sanitize-html": "^2.17.7",
     "sharp": "^0.35.5",
     "typeorm": "^0.3.20",
-    "ws": "^8.22.0"
+    "ws": "^8.23.0"
   },
   "devDependencies": {
     "@nestjs/cli": "^10.4.0",
