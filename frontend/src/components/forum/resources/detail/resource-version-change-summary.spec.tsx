@@ -115,22 +115,32 @@ async function click(element: Element | null): Promise<void> {
 
 /** The stored payload really does carry these; the UI has to drop all of them. */
 const FORBIDDEN_FIELDS = {
-  dependencies: [{ status: 'added', kind: 'required', mod_id: 'leaked-dependency' }],
-  compatibility: [{ runtime: 'desktop', status: 'partial', notes: 'leaked compatibility note' }],
-  files: [{ status: 'added', name: 'leaked.jar', before_sha256: null, after_sha256: 'deadbeef' }],
-  game_version: { before_min: 'v6', before_max: 'v7', after_min: 'v7', after_max: 'v8' },
-  min_supported_build: 100,
-  game_version_min: 'v6',
-  game_version_max: 'v8',
-  manifest: [{ field: 'displayName', before: 'Leaked manifest name', after: null }],
-  content_hash: 'leaked-content-hash',
-  structure_hash: 'leaked-structure-hash',
-  analysis: { before: { estimated_difficulty: 12 }, after: { estimated_difficulty: 40 }, estimated: true },
-  rules_json: '{"leakedRule":true}',
-  unknown_private_field: 'leaked-unknown-value',
-  download_key: 'leaked-download-key',
-  file_path: '/srv/leaked/path.jar',
+  dependencies: [{ status: 'added', kind: 'required', mod_id: 'sentinel-leaked-dependency' }],
+  compatibility: [{ runtime: 'desktop', status: 'partial', notes: 'sentinel-leaked-compatibility-note' }],
+  files: [{ status: 'added', name: 'sentinel-leaked-file.jar', before_sha256: null, after_sha256: 'sentinel-leaked-after-sha256' }],
+  game_version: { before_min: 'sentinel-gv-before-min', before_max: 'sentinel-gv-before-max', after_min: 'sentinel-gv-after-min', after_max: 'sentinel-gv-after-max' },
+  min_supported_build: 918273645,
+  game_version_min: 'sentinel-gv-min',
+  game_version_max: 'sentinel-gv-max',
+  manifest: [{ field: 'displayName', before: 'sentinel-leaked-manifest-name', after: null }],
+  content_hash: 'sentinel-leaked-content-hash',
+  structure_hash: 'sentinel-leaked-structure-hash',
+  analysis: { before: { estimated_difficulty: 314159 }, after: { estimated_difficulty: 271828 }, estimated: true },
+  rules_json: '{"sentinel-rule-value":true}',
+  unknown_private_field: 'sentinel-leaked-unknown-value',
+  download_key: 'sentinel-leaked-download-key',
+  file_path: '/srv/sentinel-leaked/path.jar',
 };
+
+/** Complete sentinel strings: a short `v6`/`100` token can match unrelated output. */
+const FORBIDDEN_SENTINELS = [
+  'sentinel-leaked-dependency', 'sentinel-leaked-compatibility-note', 'sentinel-leaked-file.jar',
+  'sentinel-leaked-after-sha256', 'sentinel-gv-before-min', 'sentinel-gv-before-max',
+  'sentinel-gv-after-min', 'sentinel-gv-after-max', 'sentinel-gv-min', 'sentinel-gv-max',
+  'sentinel-leaked-manifest-name', 'sentinel-leaked-content-hash', 'sentinel-leaked-structure-hash',
+  'sentinel-rule-value', 'sentinel-leaked-unknown-value', 'sentinel-leaked-download-key',
+  '/srv/sentinel-leaked/path.jar', '918273645', '314159', '271828',
+];
 
 describe('ResourceVersionChangeSummary', () => {
   beforeAll(() => {
@@ -185,6 +195,17 @@ describe('ResourceVersionChangeSummary', () => {
     expect(container.textContent).toContain('1.1.0 compared with 1.0.0');
     expect(container.textContent).toContain('Added');
     expect(container.textContent).toContain('A');
+  });
+
+  it('passes the previous version as {from} and the target version as {to} at the call site', async () => {
+    // tests/frontend-i18n.spec.ts guards the catalog word order in every locale,
+    // but a call site that swapped the two arguments would stay green there; the
+    // component assertion below is what pins the from/to parameter mapping.
+    mockDiff.mockResolvedValue(diffResult({ diff: { content: [] } }));
+    await mount(new Map(), { toVersionPublicId: NEW_VERSION });
+    const text = container.textContent || '';
+    expect(text).toContain('1.1.0 compared with 1.0.0');
+    expect(text).not.toContain('1.0.0 compared with 1.1.0');
   });
 
   it('does not request anything for an unsupported resource kind', async () => {
@@ -276,11 +297,7 @@ describe('ResourceVersionChangeSummary', () => {
     const text = container.textContent || '';
     const html = container.innerHTML;
     expect(text).toContain('Visible');
-    for (const leaked of [
-      'leaked-dependency', 'leaked compatibility note', 'leaked.jar', 'deadbeef', 'v6', 'v8',
-      'Leaked manifest name', 'leaked-content-hash', 'leaked-structure-hash', 'leakedRule',
-      'leaked-unknown-value', 'leaked-download-key', '/srv/leaked/path.jar', '100',
-    ]) {
+    for (const leaked of FORBIDDEN_SENTINELS) {
       expect(text).not.toContain(leaked);
       expect(html).not.toContain(leaked);
     }
@@ -293,8 +310,8 @@ describe('ResourceVersionChangeSummary', () => {
         metadata: [
           { field: 'width', before: 12, after: 20 },
           { field: 'block_count', before: 40, after: 60 },
-          { field: 'min_supported_build', before: 100, after: 146 },
-          { field: 'content_hash', before: 'aaa', after: 'bbb' },
+          { field: 'min_supported_build', before: 918273645, after: 918273646 },
+          { field: 'content_hash', before: 'sentinel-metadata-hash-before', after: 'sentinel-metadata-hash-after' },
         ],
         blocks: { added: [{ internal_name: 'conveyor', count: 4 }], removed: [{ internal_name: 'router', count: 2 }], changed: [] },
         materials: { added: [], removed: [], changed: [{ before: { internal_name: 'copper', amount: 10 }, after: { internal_name: 'copper', amount: 18 } }] },
@@ -315,8 +332,10 @@ describe('ResourceVersionChangeSummary', () => {
     expect(text).toContain('not a precise game simulation');
     expect(text).not.toContain('min_supported_build');
     expect(text).not.toContain('content_hash');
-    expect(text).not.toContain('aaa');
-    expect(text).not.toContain('bbb');
+    expect(text).not.toContain('918273645');
+    expect(text).not.toContain('918273646');
+    expect(text).not.toContain('sentinel-metadata-hash-before');
+    expect(text).not.toContain('sentinel-metadata-hash-after');
   });
 
   it('summarizes map gameplay data and keeps rules as a generic note', async () => {

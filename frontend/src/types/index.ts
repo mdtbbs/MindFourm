@@ -634,6 +634,8 @@ export interface ResourceVersion {
   mime_type: string | null;
   content: string | null;
   content_html: string | null;
+  /** Revision publication state; only `published` revisions are readable through public V2 APIs. */
+  status?: string | null;
   checksum?: string | null;
   release_notes?: string | null;
   release_notes_markdown?: string | null;

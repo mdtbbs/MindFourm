@@ -3,14 +3,15 @@
 import { useEffect, useId, useState } from 'react';
 import { useI18n } from '@/i18n/provider';
 import type { ResourceV2VersionDiff } from '@/lib/api/v1/resources';
+import { GROUP_LABEL_KEYS, MAP_METADATA_FIELDS, SCHEMATIC_METADATA_FIELDS, STATUS_LABEL_KEYS } from '@/lib/resources/version-change-summary-keys';
 
 /**
  * Structured change summary for the release the reader is looking at.
  *
- * The stored diff payload is not safe to render as-is: it also carries
- * dependencies, game-version ranges, file hashes, raw manifests and analyzer
- * blobs, and `safePublicJson` does not strip those. Every reader here is an
- * explicit allowlist, and anything not named is dropped.
+ * The stored diff payload is projected server-side, but every reader here is
+ * still an explicit allowlist as defense in depth: dependencies, game-version
+ * ranges, file hashes, raw manifests and analyzer blobs are never read, and
+ * anything not named is dropped.
  */
 
 const MAX_ROWS = 20;
@@ -25,32 +26,6 @@ type Labels = { t: (key: string, values?: Record<string, string | number>) => st
 type ChangeStatus = 'added' | 'removed' | 'changed' | 'renamed';
 type SummaryEntry = { status: ChangeStatus; text: string };
 type SummaryGroup = { id: string; entries: SummaryEntry[]; truncated: number; estimated: boolean };
-
-/** Explicit group -> label mapping. Unknown ids never reach the catalog. */
-const GROUP_LABEL_KEYS: Record<string, string> = {
-  metadata: 'metadata',
-  'content:block': 'contentBlock',
-  'content:item': 'contentItem',
-  'content:liquid': 'contentLiquid',
-  'content:unit': 'contentUnit',
-  'content:planet': 'contentPlanet',
-  'content:techNode': 'contentTechNode',
-  'content:other': 'contentOther',
-  blocks: 'blocks',
-  materials: 'materials',
-  production: 'production',
-  resources: 'resources',
-  cores: 'cores',
-  spawns: 'spawns',
-  waves: 'waves',
-};
-
-const STATUS_LABEL_KEYS: Record<ChangeStatus, string> = {
-  added: 'resourceChangeSummary.statusAdded',
-  removed: 'resourceChangeSummary.statusRemoved',
-  changed: 'resourceChangeSummary.statusChanged',
-  renamed: 'resourceChangeSummary.statusRenamed',
-};
 
 function supportedKind(value: unknown): SupportedKind | null {
   return SUPPORTED_KINDS.includes(value as SupportedKind) ? value as SupportedKind : null;
@@ -187,7 +162,7 @@ function schematicGroups(diff: Record<string, unknown>, labels: Labels): Summary
     extras.push({ status: 'changed', text: `${labels.t('resourceChangeSummary.fields.logicProcessors')}: ${labels.number(logicBefore)} → ${labels.number(logicAfter)}` });
   }
   return [
-    group('metadata', metadataEntries(diff, { width: 'width', height: 'height', block_count: 'blockCount' }, labels)),
+    group('metadata', metadataEntries(diff, SCHEMATIC_METADATA_FIELDS, labels)),
     group('blocks', sectionEntries(diff, 'blocks', line)),
     group('materials', sectionEntries(diff, 'materials', line)),
     group('production', extras, true),
@@ -222,10 +197,7 @@ function mapGroups(diff: Record<string, unknown>, labels: Labels): SummaryGroup[
       bosses ? `${labels.t('resourceChangeSummary.fields.bossCount')} ${labels.number(bosses)}` : null,
     ];
   });
-  const metadata = metadataEntries(diff, {
-    width: 'width', height: 'height', game_mode: 'gameMode', planet: 'planet',
-    player_count: 'playerCount', playtime_seconds: 'playtimeSeconds',
-  }, labels);
+  const metadata = metadataEntries(diff, MAP_METADATA_FIELDS, labels);
   if (records(diff.metadata).some((change) => asText(change.field, 40) === 'rules_json')) {
     metadata.push({ status: 'changed', text: labels.t('resourceChangeSummary.fields.rulesChanged') });
   }

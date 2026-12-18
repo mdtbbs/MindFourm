@@ -95,6 +95,22 @@ describe('ResourceVisualDiffService', () => {
     expect(renderer.compareSchematic).not.toHaveBeenCalled();
   });
 
+  it('omits raw sha256 digests from the public diff projection', async () => {
+    const digest = 'b'.repeat(64);
+    const diff = {
+      schema_version: 2, mode: 'full', kind: 'schematic',
+      blocks: {
+        added: [], removed: [],
+        modified: [{ x: 1, y: 1, block: 'conveyor', before: { rotation: 0, config_type: 'none', config_sha256: digest, config_summary: null }, after: { rotation: 1, config_type: 'point', config_sha256: digest, config_summary: { x: 1, y: 1 } } }],
+      },
+    };
+    const { service } = harness({ stored: { diff_json: diff, parser_version: 'p1', status: 'completed' } });
+    const result = await service.getDiff(RESOURCE_ID, 'schematic', { to_version_public_id: TO_ID });
+    expect(result.data.status).toBe('completed');
+    expect(JSON.stringify(result.data.diff)).not.toContain(digest);
+    expect((result.data.diff as any).blocks.modified[0].after.config_type).toBe('point');
+  });
+
   it('returns 202 while another request holds the compute lock', async () => {
     const { service, renderer } = harness({ lockAcquired: false });
     const result = await service.getDiff(RESOURCE_ID, 'schematic', { to_version_public_id: TO_ID });

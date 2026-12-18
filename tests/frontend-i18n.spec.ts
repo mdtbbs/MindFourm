@@ -2,6 +2,13 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import * as ts from 'typescript';
 import { translate } from '../frontend/src/i18n';
+import {
+  GROUP_LABEL_KEYS,
+  MAP_METADATA_FIELDS,
+  SCHEMATIC_METADATA_FIELDS,
+  STATUS_LABEL_KEYS,
+  SUMMARY_FIELD_LABEL_KEYS,
+} from '../frontend/src/lib/resources/version-change-summary-keys';
 
 const locales: Array<'en' | 'ru' | 'ja' | 'zh-CN'> = ['en', 'ru', 'ja', 'zh-CN'];
 const sharedUiKeys = [
@@ -28,17 +35,54 @@ describe('frontend translation catalogs', () => {
     expect(translate('zh-CN', 'navigation.register')).toBe('注册');
   });
 
-  it('keeps the zh-CN version pair in the {to} 相较 {from} order', () => {
-    // The newer version leads. Neither the catalog key-set test above nor the component
-    // spec (its i18n mock is English-only) fails when the pair is swapped, so the order
-    // is asserted here — on the catalog itself, since a deleted key silently falls back
-    // to English and would keep a translate()-only assertion green.
-    const catalog = JSON.parse(fs.readFileSync(path.resolve(__dirname, '../frontend/src/i18n/locales/zh-CN/resources.json'), 'utf8'));
-    const template: string = catalog.resourceChangeSummary.range;
-    expect(template).toContain('{to}');
-    expect(template.indexOf('{to}')).toBeLessThan(template.indexOf('{from}'));
-    const rendered = translate('zh-CN', 'resourceChangeSummary.range', { from: 'OLD-VERSION', to: 'NEW-VERSION' });
+  it.each(locales)('%s keeps the version pair in the {to} … {from} order', (locale) => {
+    // The newer version leads in every locale. The order is asserted on the
+    // catalog itself, since a deleted key silently falls back to English and
+    // would keep a translate()-only assertion green. This guards catalog wording
+    // only: a call site that swaps from/to stays green here, so the component
+    // spec also pins the from/to argument mapping.
+    const catalog = JSON.parse(fs.readFileSync(path.resolve(__dirname, `../frontend/src/i18n/locales/${locale}/resources.json`), 'utf8'));
+    const template: unknown = catalog.resourceChangeSummary?.range;
+    expect(typeof template).toBe('string');
+    const text = String(template);
+    expect(text).toContain('{to}');
+    expect(text).toContain('{from}');
+    expect(text.indexOf('{to}')).toBeLessThan(text.indexOf('{from}'));
+    const rendered = translate(locale, 'resourceChangeSummary.range', { from: 'OLD-VERSION', to: 'NEW-VERSION' });
+    expect(rendered).toContain('NEW-VERSION');
+    expect(rendered).toContain('OLD-VERSION');
     expect(rendered.indexOf('NEW-VERSION')).toBeLessThan(rendered.indexOf('OLD-VERSION'));
+  });
+
+  it.each(locales)('%s defines every dynamic resourceChangeSummary key', (locale) => {
+    // `groups.${…}` and `fields.${labelKey}` are assembled at runtime, so the
+    // literal t() scan above cannot see them. Read the catalog directly instead
+    // of relying on translate(), which falls back to English for a missing locale.
+    const catalog = JSON.parse(fs.readFileSync(path.resolve(__dirname, `../frontend/src/i18n/locales/${locale}/resources.json`), 'utf8'));
+    const summary = catalog.resourceChangeSummary;
+    const groupKeys = [...new Set(Object.values(GROUP_LABEL_KEYS))].sort();
+    const fieldKeys = [...new Set(SUMMARY_FIELD_LABEL_KEYS)].sort();
+    expect(groupKeys).toHaveLength(15);
+    expect(fieldKeys).toHaveLength(14);
+    expect(Object.keys(summary.groups).sort()).toEqual(groupKeys);
+    expect(Object.keys(summary.fields).sort()).toEqual(fieldKeys);
+    for (const key of groupKeys) {
+      expect(typeof summary.groups[key]).toBe('string');
+      expect(summary.groups[key].length).toBeGreaterThan(0);
+    }
+    for (const key of fieldKeys) {
+      expect(typeof summary.fields[key]).toBe('string');
+      expect(summary.fields[key].length).toBeGreaterThan(0);
+    }
+    for (const field of [...Object.values(SCHEMATIC_METADATA_FIELDS), ...Object.values(MAP_METADATA_FIELDS)]) {
+      expect(fieldKeys).toContain(field);
+    }
+    for (const key of Object.values(STATUS_LABEL_KEYS)) {
+      const value = key.split('.').reduce<unknown>((node, part) => node && typeof node === 'object' ? (node as Record<string, unknown>)[part] : undefined, catalog);
+      expect(typeof value).toBe('string');
+      expect(String(value).length).toBeGreaterThan(0);
+      expect(translate(locale, key)).not.toBe(key);
+    }
   });
 
   it('resolves every literal translation key used by the frontend in Simplified Chinese', () => {

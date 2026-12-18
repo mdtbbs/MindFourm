@@ -41,9 +41,24 @@ export default function ResourceTabs({ resource, selectedVersionPublicId, active
   // Diff responses are cached per (kind, resource, version) so switching tabs or
   // re-rendering the panel never re-requests the same version pair.
   const changeCache = useRef<VersionChangeCache>(new Map());
-  // Same default the rest of the detail page uses: the selected release, or the
-  // newest published one when the reader has not picked a historical version.
-  const changeSummaryVersion = selectedVersionPublicId || resource.versions?.find((version) => version.public_id)?.public_id;
+  // The change summary compares published releases of a public resource only.
+  // Authors and moderators can see pending_review/draft revisions in
+  // `resource.versions`, and non-public resources fail closed at the V2 public
+  // diff endpoint, so targeting either leaves an error card whose retry can
+  // never succeed. Keep the selected revision when it is published, otherwise
+  // compare the newest published one; when either requirement is missing the
+  // summary is omitted entirely. Payloads that omit `status`/`is_public`
+  // entirely (pre-state fixtures) keep the legacy public/published default.
+  const publicResource = resource.is_public !== false
+    && (!resource.status || ['approved', 'published'].includes(resource.status));
+  const publishedVersions = publicResource
+    ? resource.versions?.filter((version) => Boolean(version.public_id)
+      && (version.status === 'published' || version.status === undefined))
+    : undefined;
+  const changeSummaryVersion = (
+    publishedVersions?.find((version) => version.public_id === selectedVersionPublicId)
+    ?? publishedVersions?.[0]
+  )?.public_id;
   const tabs = [
     { id: 'overview' as const, label: t('resourceTabs.overview'), icon: Package },
     { id: 'updates' as const, label: t('resourceTabs.updates'), icon: ArrowDownToLine, count: resource.versions?.length || 0 },

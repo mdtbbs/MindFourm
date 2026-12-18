@@ -325,7 +325,7 @@ describe('ResourceFilters map and blueprint conditions', () => {
   });
 
   /**
-   * The three cases below pin the *reset* side of the chain, which the D1 cases
+   * The four cases below pin the *reset* side of the chain, which the D1 cases
    * above cannot see: they never let a render land between two commits, so an
    * implementation that simply clears the chain on every render stays green.
    */
@@ -396,10 +396,81 @@ describe('ResourceFilters map and blueprint conditions', () => {
     // Back/forward lands on a query this component never pushed (`tag=campaign`
     // was never committed here). The chain is void, so the next commit builds on
     // that URL — keeping the stale tail would put the abandoned `height=64` back.
+    // Note: a stale snapshot revives more than `tag` — it still carries
+    // `resource_kind=map`, so width/height regain their kind ownership when the
+    // stale tail is merged and would not be normalized away either.
     await render('resource_kind=map&width=128&tag=campaign');
     await setValue(field('desktop', 'height'), '32');
     await commit(field('desktop', 'height'));
     expect(pushQuery().toString()).toBe('resource_kind=map&width=128&tag=campaign&height=32');
+  });
+
+  it('keeps a Back navigation authoritative after a caught-up commit chain', async () => {
+    // Issue #66 A: width=128 and height=64 each render before Back returns to
+    // width=128; the next commit must build on that Back URL, not on a retained
+    // pending chain that would revive height.
+    await mount('resource_kind=map', 'map');
+    await setValue(field('desktop', 'width'), '128');
+    await commit(field('desktop', 'width'));
+    expect(pushQuery().toString()).toBe('resource_kind=map&width=128');
+    await render();
+    await setValue(field('desktop', 'height'), '64');
+    await commit(field('desktop', 'height'));
+    expect(pushQuery().toString()).toBe('resource_kind=map&width=128&height=64');
+    await render();
+
+    // Back lands on the earlier `resource_kind=map&width=128` history entry.
+    await render('resource_kind=map&width=128');
+    await setValue(field('desktop', 'tag'), 'campaign');
+    await commit(field('desktop', 'tag'));
+
+    expect(String(mockPush.mock.calls[mockPush.mock.calls.length - 1][0]))
+      .toBe('/resources?resource_kind=map&width=128&tag=campaign');
+    expect(pushQuery().has('height')).toBe(false);
+  });
+
+  it('de-duplicates a repeated query so Back does not revive a stale field', async () => {
+    // Issue #66 B: committing A, B and then A again must keep only one A at the
+    // chain tail. Otherwise the duplicate A survives the latest render, matches
+    // the later Back to B's predecessor and leaves a stale chain behind.
+    await mount('resource_kind=map', 'map');
+    const tagInput = field('desktop', 'tag');
+    await setValue(tagInput, 'campaign');
+    await commit(tagInput);
+    await setValue(tagInput, 'other');
+    await commit(tagInput);
+    await setValue(tagInput, 'campaign');
+    await commit(tagInput);
+    expect(pushedQueries()).toEqual([
+      'resource_kind=map&tag=campaign',
+      'resource_kind=map&tag=other',
+      'resource_kind=map&tag=campaign',
+    ]);
+
+    // The repeated A renders, then Back returns to the earlier B (`tag=other`).
+    await render('resource_kind=map&tag=campaign');
+    await render('resource_kind=map&tag=other');
+    await setValue(field('desktop', 'width'), '128');
+    await commit(field('desktop', 'width'));
+    expect(pushQuery().toString()).toBe('resource_kind=map&tag=other&width=128');
+  });
+
+  it('keeps the second of two back-to-back commits when the first render arrives', async () => {
+    // Issue #66 B: truncation must stop at position + 1; dropping one extra
+    // pending entry (+2) would forget the still in-flight height commit.
+    await mount('resource_kind=map', 'map');
+    await setValue(field('desktop', 'width'), '128');
+    await commit(field('desktop', 'width'));
+    await setValue(field('desktop', 'height'), '64');
+    await commit(field('desktop', 'height'));
+    const [widthOnly, both] = pushedQueries();
+    expect(widthOnly).toBe('resource_kind=map&width=128');
+    expect(both).toBe('resource_kind=map&width=128&height=64');
+
+    await render(widthOnly);
+    await setValue(field('desktop', 'tag'), 'campaign');
+    await commit(field('desktop', 'tag'));
+    expect(pushQuery().toString()).toBe('resource_kind=map&width=128&height=64&tag=campaign');
   });
 
   it('drops an invalid dimension without taking the freshly committed one with it', async () => {
