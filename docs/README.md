@@ -44,6 +44,7 @@
 - [`i18n-status.md`](i18n-status.md)：国际站（Mindustry Club）界面翻译覆盖现状与未本地化范围。
 - [`bare-metal-deployment.md`](bare-metal-deployment.md)：裸机部署（PM2 + Nginx，无 Docker）构建与启动流程。
 - [`timelapse-worker.md`](timelapse-worker.md)：基地延时摄影渲染 Worker 的运行、安全边界与失败重试。
+- [`ci-e2e-image-pull-hardening.md`](ci-e2e-image-pull-hardening.md)：Issue #88 / PR #84 E2E 镜像拉取加固的未验项收口与可复跑结论。
 - [`production-deployment.md`](production-deployment.md)：生产配置、数据库迁移和发布检查。
 - [`production-readiness.md`](production-readiness.md)：生产就绪背景与验收记录；执行操作前重新核实当前状态。
 
