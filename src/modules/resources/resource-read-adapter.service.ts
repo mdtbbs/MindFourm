@@ -11,6 +11,11 @@ import { ResourceMember } from '@entities/resource-center-v2.entity';
 import { ResourceLegacyProjectionService } from './resource-legacy-projection.service';
 import { normalizeCompatibilityConfidence, normalizeCompatibilityProvenance } from './compatibility-vocabulary';
 import { ResourceDependencyReadService } from './resource-dependency-read.service';
+import {
+  LATEST_PUBLISHED_VERSION_ORDER_OBJECT,
+  orderVersionsWithLatestFirst,
+  selectLatestPublishedVersion,
+} from './resource-latest-version.util';
 import { escapeLike } from '@common/utils/search.util';
 import {
   V1MapMetadata,
@@ -137,12 +142,10 @@ export class ResourceReadAdapterService {
         })
       : [];
 
-    // Public projections must never trust a stale pointer to a pending binary.
-    const publishedVersions = versions.filter((version) => version.status === 'published');
-    const pointedPublishedVersion = publishedVersions.find(v => v.id === resource.latest_published_version_id) || null;
-    const latestVersion = pointedPublishedVersion
-      || publishedVersions[0]
-      || null;
+    // Public projections must never trust a stale pointer to a pending binary;
+    // fall back to the shared canonical latest-published order instead of the
+    // old per-entry-point `created_at`/`published_at` guess.
+    const latestVersion = selectLatestPublishedVersion(resource, versions);
 
     return {
       public_id: resource.public_id || null,
@@ -156,7 +159,7 @@ export class ResourceReadAdapterService {
       content_text: resource.content_text || null,
       resource_kind: resource.resource_kind || null,
       visibility: resource.visibility || (resource.is_public ? 'public' : 'private'),
-      metadata: this.buildMetadata(resource, Boolean(pointedPublishedVersion)),
+      metadata: this.buildMetadata(resource, Boolean(latestVersion)),
       latest_version: latestVersion ? this.buildVersionDto(latestVersion, files) : null,
       attributions: attributions.map(a => ({
         id: a.id,
@@ -201,7 +204,7 @@ export class ResourceReadAdapterService {
     if (typeof resource.file_path === 'string' && /[\\/]\.quarantine[\\/]/.test(resource.file_path)) {
       const publishedVersion = await this.versionRepo.findOne({
         where: { resource_id: resource.id, status: 'published' },
-        order: { published_at: 'DESC', created_at: 'DESC', revision: 'DESC', id: 'DESC' },
+        order: LATEST_PUBLISHED_VERSION_ORDER_OBJECT,
       });
       if (!publishedVersion) {
         resource.renderer_status = 'unavailable';
@@ -216,10 +219,11 @@ export class ResourceReadAdapterService {
     if (!resource || (resource as any).deleted_at || !resource.is_public || !resource.public_id
       || !['approved', 'published'].includes(String(resource.status || ''))) return null;
 
-    const versions = await this.versionRepo.find({
+    const publishedVersions = await this.versionRepo.find({
       where: { resource_id: resource.id, status: 'published' },
-      order: { published_at: 'DESC', created_at: 'DESC' },
+      order: LATEST_PUBLISHED_VERSION_ORDER_OBJECT,
     });
+    const versions = orderVersionsWithLatestFirst(resource, publishedVersions, { requirePublicId: true });
     const versionIds = versions.map((version) => version.id);
     if (versionIds.length === 0) {
       return {

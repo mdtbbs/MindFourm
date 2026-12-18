@@ -216,6 +216,95 @@ describe('ResourcesV1Controller', () => {
     }
   });
 
+  describe('HTTP Range downloads', () => {
+    const fsPromises = () => import('fs/promises');
+    const pathModule = () => import('path');
+    const osModule = () => import('os');
+
+    async function setupRangeDownload(contentHash?: string) {
+      const fs = await fsPromises();
+      const path = await pathModule();
+      const folder = await fs.mkdtemp(path.join((await osModule()).tmpdir(), 'v1-range-'));
+      const filePath = path.join(folder, 'mod.jar');
+      await fs.writeFile(filePath, Buffer.from('0123456789'));
+      const capabilities = { getCapabilities: jest.fn().mockResolvedValue({ resource_read: true, resources: { download: true } }) };
+      const target = {
+        resource: { id: 7, resource_kind: 'mod', status: 'approved', is_public: 1, visibility: 'public' },
+        version: { id: 12, status: 'published' },
+        file: {
+          id: 30, storage_backend: 'managed', availability_status: 'available', storage_key: filePath,
+          mime_type: 'application/java-archive', original_filename: 'mod.jar', content_hash: contentHash,
+        },
+      };
+      const adapter = { getPublicFileByPublicIds: jest.fn().mockResolvedValue(target), incrementDownload: jest.fn() };
+      const grants = { recordGrant: jest.fn().mockResolvedValue(true) };
+      const controller = new ResourcesV1Controller(capabilities as any, adapter as any, undefined, undefined, grants as any);
+      const { EventEmitter } = await import('events');
+      const headers: Record<string, string> = {};
+      const response = new EventEmitter() as any;
+      response.statusCode = 200; response.writableFinished = false;
+      response.status = jest.fn((code: number) => { response.statusCode = code; return response; });
+      response.set = jest.fn((value: Record<string, string>) => { Object.assign(headers, value); return response; });
+      response.setHeader = jest.fn();
+      response.headers = headers;
+      return { folder, filePath, target, adapter, grants, controller, response };
+    }
+
+    it('serves a partial V1 file download with 206, Content-Range, ETag and exact slice bytes', async () => {
+      const hash = 'b'.repeat(64);
+      const { folder, controller, grants, response, adapter } = await setupRangeDownload(hash);
+      try {
+        const stream = await controller.downloadFile('resource', 'version', 'file', response, { headers: { range: 'bytes=2-5' }, user: { id: 22 } });
+        const chunks: Buffer[] = [];
+        for await (const chunk of (stream as any).getStream()) chunks.push(Buffer.from(chunk));
+        expect(Buffer.concat(chunks).toString()).toBe('2345');
+        expect(response.status).toHaveBeenCalledWith(206);
+        expect(response.headers).toMatchObject({
+          'Accept-Ranges': 'bytes',
+          'Content-Length': '4',
+          'Content-Range': 'bytes 2-5/10',
+          ETag: `"sha256-${hash}"`,
+          'Content-Type': 'application/java-archive',
+        });
+        expect(response.headers['Last-Modified']).toBeTruthy();
+        expect(grants.recordGrant).toHaveBeenCalledTimes(1);
+        expect(adapter.incrementDownload).not.toHaveBeenCalled();
+      } finally {
+        await (await fsPromises()).rm(folder, { recursive: true, force: true });
+      }
+    });
+
+    it('advertises Content-Length and Accept-Ranges on a full V1 file download', async () => {
+      const { folder, controller, response } = await setupRangeDownload();
+      try {
+        const stream = await controller.downloadFile('resource', 'version', 'file', response, { headers: {}, user: { id: 22 } });
+        const chunks: Buffer[] = [];
+        for await (const chunk of (stream as any).getStream()) chunks.push(Buffer.from(chunk));
+        expect(Buffer.concat(chunks).toString()).toBe('0123456789');
+        expect(response.status).not.toHaveBeenCalled();
+        expect(response.headers).toMatchObject({ 'Accept-Ranges': 'bytes', 'Content-Length': '10' });
+        expect(response.headers['Content-Range']).toBeUndefined();
+        expect(response.headers.ETag).toBeTruthy();
+      } finally {
+        await (await fsPromises()).rm(folder, { recursive: true, force: true });
+      }
+    });
+
+    it('answers 416 for an unsatisfiable V1 range without recording a grant', async () => {
+      const { folder, controller, grants, adapter, response } = await setupRangeDownload();
+      try {
+        const result = await controller.downloadFile('resource', 'version', 'file', response, { headers: { range: 'bytes=20-30' }, user: { id: 22 } });
+        expect(result).toBeUndefined();
+        expect(response.status).toHaveBeenCalledWith(416);
+        expect(response.headers['Content-Range']).toBe('bytes */10');
+        expect(grants.recordGrant).not.toHaveBeenCalled();
+        expect(adapter.incrementDownload).not.toHaveBeenCalled();
+      } finally {
+        await (await fsPromises()).rm(folder, { recursive: true, force: true });
+      }
+    });
+  });
+
   it('does not treat a pending file on a published version as publicly downloadable', async () => {
     const caps = { getCapabilities: jest.fn().mockResolvedValue({ resource_read: true, resources: { download: true } }) };
     const target = {

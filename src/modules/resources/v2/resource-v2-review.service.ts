@@ -195,16 +195,38 @@ export class ResourceV2ReviewService {
         );
       }
       if (action === 'approve') {
-        if (promotedPath) {
+        // Keep the resource pointer and legacy file columns on the single
+        // canonical latest-published selection (recommended DESC,
+        // COALESCE(published_at, created_at) DESC, revision DESC, id DESC).
+        // Approving a beta while a stable release stays recommended must not
+        // steal the pointer/default file away from that stable release.
+        const latestRows = await manager.query(
+          `SELECT id,file_path,file_name,file_size,mime_type,content_hash FROM resource_versions
+           WHERE resource_id=? AND status='published' AND public_id IS NOT NULL
+           ORDER BY recommended DESC, COALESCE(published_at,created_at) DESC, revision DESC, id DESC LIMIT 1 FOR UPDATE`,
+          [resource.id],
+        ) as Array<{ id: number; file_path?: string | null; file_name?: string | null; file_size?: number | null; mime_type?: string | null; content_hash?: string | null }>;
+        const latest = latestRows?.[0];
+        const latestId = latest ? Number(latest.id) : Number(version.id);
+        const latestPath = latest ? latest.file_path : promotedPath;
+        if (latestPath) {
           await manager.query(
             `UPDATE resources SET latest_published_version_id=?,file_path=?,file_name=?,file_size=?,mime_type=?,content_hash=?
              WHERE id=? AND deleted_at IS NULL`,
-            [version.id, promotedPath, version.file_name, version.file_size, version.mime_type, version.content_hash, resource.id],
+            [
+              latestId,
+              latestPath,
+              (latest ? latest.file_name : version.file_name) ?? null,
+              (latest ? latest.file_size : version.file_size) ?? null,
+              (latest ? latest.mime_type : version.mime_type) ?? null,
+              (latest ? latest.content_hash : version.content_hash) ?? null,
+              resource.id,
+            ],
           );
         } else {
           await manager.query(
             'UPDATE resources SET latest_published_version_id=? WHERE id=? AND deleted_at IS NULL',
-            [version.id, resource.id],
+            [latestId, resource.id],
           );
         }
       }

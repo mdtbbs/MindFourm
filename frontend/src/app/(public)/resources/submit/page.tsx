@@ -1,6 +1,6 @@
 import ResourceSubmitForm from '@/components/forum/resource-submit-form';
 import Link from 'next/link';
-import { ClipboardPaste, Map, Puzzle } from 'lucide-react';
+import { ClipboardPaste, Map, Package, Puzzle } from 'lucide-react';
 import { getRequestLocale } from '@/i18n/server';
 import { translate } from '@/i18n';
 
@@ -28,6 +28,11 @@ export default async function ResourceSubmitPage() {
           <ClipboardPaste className="mb-2 h-5 w-5 text-[var(--primary-text)]" />
           <p className="font-medium text-[var(--text)]">{t('schematicSubmit')}</p>
           <p className="mt-1 text-xs text-[var(--text-muted)]">{t('schematicPageDescription')}</p>
+        </Link>
+        <Link href="/resources/submit/pack" className="rounded-xl border border-[var(--border)] bg-[var(--bg-card)] p-4 transition-colors hover:border-[var(--primary)]/60">
+          <Package className="mb-2 h-5 w-5 text-[var(--primary-text)]" />
+          <p className="font-medium text-[var(--text)]">{t('packSubmit')}</p>
+          <p className="mt-1 text-xs text-[var(--text-muted)]">{t('packCardDescription')}</p>
         </Link>
       </div>
       <ResourceSubmitForm />

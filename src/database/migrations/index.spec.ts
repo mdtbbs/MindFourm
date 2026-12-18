@@ -1,6 +1,12 @@
 import { migrations } from './index';
 
 describe('migration registry', () => {
+  it('registers the legacy dependency target index migration (Issue #85)', () => {
+    expect(migrations.map((migration) => migration.name)).toContain(
+      'ResourceVersionDependencyTargetIndex1720000460000',
+    );
+  });
+
   it('includes the resource comments schema migration', () => {
     expect(migrations.map((migration) => migration.name)).toContain(
       'CreateResourceComments1720000025000',

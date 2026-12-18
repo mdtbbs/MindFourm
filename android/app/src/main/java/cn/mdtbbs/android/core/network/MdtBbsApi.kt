@@ -30,7 +30,7 @@ interface MdtBbsApi {
  @GET("api/v1/notices") suspend fun notices(@Query("limit") limit: Int = 20, @Query("offset") offset: Int = 0): V1Envelope<NoticeListDto>
  @GET("api/v1/notices/{id}") suspend fun notice(@Path("id") id: String): V1Envelope<NoticeDetailDto>
  @GET("api/v1/resources") suspend fun resources(@Query("limit") limit: Int = 20, @Query("offset") offset: Int = 0, @Query("q") query: String? = null): V1Envelope<ResourceListDto>
- @GET("api/v1/resources/{id}") suspend fun resource(@Path("id") id: Long): V1Envelope<ResourceDetailDto>
+ @GET("api/v1/resources/{id}") suspend fun resource(@Path("id") id: String): V1Envelope<ResourceDetailDto>
  @GET("api/v1/users/{id}") suspend fun publicUser(@Path("id") id: Long): V1Envelope<PublicUserDto>
  @PUT("api/v1/me/profile") suspend fun updateProfile(@Body request: UpdateProfileRequest): V1Envelope<MeDto>
  @Multipart @POST("api/v1/me/avatar") suspend fun uploadAvatar(@Part avatar: MultipartBody.Part): V1Envelope<MeDto>
@@ -78,9 +78,9 @@ interface MdtBbsApi {
 @Serializable data class NoticeDto(val id: Long, @SerialName("public_id") val publicId: String? = null, val title: String, val excerpt: String? = null, @SerialName("notice_type") val noticeType: String, @SerialName("is_pinned") val isPinned: Boolean, @SerialName("published_at") val publishedAt: String? = null, @SerialName("view_count") val viewCount: Int = 0)
 @Serializable data class NoticeDetailDto(val id: Long, @SerialName("public_id") val publicId: String? = null, val title: String, @SerialName("content_markdown") val contentMarkdown: String, @SerialName("published_at") val publishedAt: String? = null)
 @Serializable data class ResourceListDto(val items: List<ResourceSummaryDto>, val pagination: OffsetPaginationDto)
-@Serializable data class ResourceSummaryDto(val id: Long, val title: String, val summary: String = "", @SerialName("resource_kind") val resourceKind: String? = null, @SerialName("download_count") val downloadCount: Int = 0)
-@Serializable data class ResourceDetailDto(val id: Long, val title: String, val summary: String = "", @SerialName("resource_kind") val resourceKind: String? = null, @SerialName("download_count") val downloadCount: Int = 0, @SerialName("latest_version") val latestVersion: ResourceVersionDto? = null)
-@Serializable data class ResourceVersionDto(val version: String, @SerialName("display_version") val displayVersion: String, @SerialName("file_count") val fileCount: Int)
+@Serializable data class ResourceSummaryDto(@SerialName("public_id") val publicId: String, val title: String, val summary: String = "", @SerialName("resource_kind") val resourceKind: String? = null, val visibility: String = "public", @SerialName("latest_version") val latestVersion: ResourceVersionDto? = null, @SerialName("download_count") val downloadCount: Int = 0)
+@Serializable data class ResourceDetailDto(@SerialName("public_id") val publicId: String, val title: String, val summary: String = "", @SerialName("resource_kind") val resourceKind: String? = null, val visibility: String = "public", @SerialName("download_count") val downloadCount: Int = 0, @SerialName("latest_version") val latestVersion: ResourceVersionDto? = null)
+@Serializable data class ResourceVersionDto(@SerialName("public_id") val publicId: String, val version: String, @SerialName("display_version") val displayVersion: String, val status: String? = null, @SerialName("is_legacy_root_release") val isLegacyRootRelease: Boolean = false, @SerialName("file_count") val fileCount: Int = 0)
 @Serializable data class PublicUserDto(val id: Long, val username: String, @SerialName("avatar_url") val avatarUrl: String? = null, @SerialName("avatar_status") val avatarStatus: String, val bio: String? = null, val role: String, @SerialName("post_count") val postCount: Int = 0, @SerialName("reply_count") val replyCount: Int = 0, @SerialName("created_at") val createdAt: String)
 @Serializable data class UpdateProfileRequest(val username: String? = null, val bio: String? = null)
 @Serializable data class UploadImageDto(val url: String)

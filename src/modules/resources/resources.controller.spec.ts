@@ -399,6 +399,80 @@ describe('ResourcesController internal file access', () => {
       await rm(folder, { recursive: true, force: true });
     }
   });
+
+  describe('HTTP Range downloads', () => {
+    async function rangeResponse() {
+      const { EventEmitter } = await import('events');
+      const headers: Record<string, string> = {};
+      const response = new EventEmitter() as any;
+      response.statusCode = 200;
+      response.writableFinished = false;
+      response.status = jest.fn((code: number) => { response.statusCode = code; return response; });
+      response.set = jest.fn((value: Record<string, string>) => { Object.assign(headers, value); return response; });
+      response.setHeader = jest.fn();
+      response.headers = headers;
+      return response;
+    }
+
+    it('serves a partial web download with 206, Content-Range and exact slice bytes', async () => {
+      const folder = await mkdtemp(join(tmpdir(), 'forum-download-range-'));
+      try {
+        const file = join(folder, 'map.msav');
+        await writeFile(file, Buffer.from('0123456789'));
+        const hash = 'a'.repeat(64);
+        const { controller, domain } = setup({ id: 12, file_path: file, file_name: 'map.msav', mime_type: 'application/octet-stream', content_hash: hash });
+        const response = await rangeResponse();
+        const download = await controller.download(12, undefined, response, { user: null, headers: { range: 'bytes=2-5' } });
+        const chunks: Buffer[] = [];
+        for await (const chunk of (download as any).getStream()) chunks.push(Buffer.from(chunk));
+        expect(Buffer.concat(chunks).toString()).toBe('2345');
+        expect(response.status).toHaveBeenCalledWith(206);
+        expect(response.headers).toMatchObject({
+          'Accept-Ranges': 'bytes',
+          'Content-Length': '4',
+          'Content-Range': 'bytes 2-5/10',
+          ETag: `"sha256-${hash}"`,
+          'Content-Type': 'application/octet-stream',
+        });
+        expect(response.headers['Last-Modified']).toBeTruthy();
+        expect(domain.incrementDownload).toHaveBeenCalledTimes(1);
+      } finally { await rm(folder, { recursive: true, force: true }); }
+    });
+
+    it('advertises Accept-Ranges, Content-Length and ETag on a full web download', async () => {
+      const folder = await mkdtemp(join(tmpdir(), 'forum-download-full-'));
+      try {
+        const file = join(folder, 'map.msav');
+        await writeFile(file, Buffer.from('0123456789'));
+        const { controller } = setup({ id: 12, file_path: file, file_name: 'map.msav', mime_type: 'application/octet-stream' });
+        const response = await rangeResponse();
+        const download = await controller.download(12, undefined, response, { user: null, headers: {} });
+        const chunks: Buffer[] = [];
+        for await (const chunk of (download as any).getStream()) chunks.push(Buffer.from(chunk));
+        expect(Buffer.concat(chunks).toString()).toBe('0123456789');
+        expect(response.status).not.toHaveBeenCalled();
+        expect(response.headers).toMatchObject({ 'Accept-Ranges': 'bytes', 'Content-Length': '10' });
+        expect(response.headers['Content-Range']).toBeUndefined();
+        expect(response.headers.ETag).toBeTruthy();
+        expect(response.headers['Last-Modified']).toBeTruthy();
+      } finally { await rm(folder, { recursive: true, force: true }); }
+    });
+
+    it('answers 416 for an unsatisfiable web range without crediting or reading the file', async () => {
+      const folder = await mkdtemp(join(tmpdir(), 'forum-download-416-'));
+      try {
+        const file = join(folder, 'map.msav');
+        await writeFile(file, Buffer.from('0123456789'));
+        const { controller, domain } = setup({ id: 12, file_path: file, file_name: 'map.msav', mime_type: 'application/octet-stream' });
+        const response = await rangeResponse();
+        const result = await controller.download(12, undefined, response, { user: null, headers: { range: 'bytes=50-60' } });
+        expect(result).toBeUndefined();
+        expect(response.status).toHaveBeenCalledWith(416);
+        expect(response.headers['Content-Range']).toBe('bytes */10');
+        expect(domain.incrementDownload).not.toHaveBeenCalled();
+      } finally { await rm(folder, { recursive: true, force: true }); }
+    });
+  });
 });
 
 /**

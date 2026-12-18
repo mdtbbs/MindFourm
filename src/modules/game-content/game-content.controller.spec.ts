@@ -51,6 +51,91 @@ describe('GameContentController feed', () => {
     }
   });
 
+  describe('HTTP Range downloads', () => {
+    async function setupRangeDownload(contentHash?: string) {
+      const { EventEmitter } = await import('events');
+      const fs = await import('fs/promises');
+      const path = await import('path');
+      const os = await import('os');
+      const folder = await fs.mkdtemp(path.join(os.tmpdir(), 'gc-range-'));
+      const filePath = path.join(folder, 'map.msav');
+      await fs.writeFile(filePath, Buffer.from('0123456789'));
+      const target = {
+        resource: { id: 1 }, version: { id: 2 },
+        file: { id: 3, storage_backend: 'managed', content_hash: contentHash, mime_type: 'application/octet-stream', original_filename: 'map.msav' },
+        externalUrl: null, path: filePath, size: 10,
+      };
+      const gameContent = {
+        prepareMapDownload: jest.fn().mockResolvedValue(target),
+        recordDownloadLifecycle: jest.fn().mockResolvedValue(undefined),
+        recordDownloadCompletion: jest.fn().mockResolvedValue(true),
+      };
+      const controller = new GameContentController(gameContent as any, {} as any);
+      const headers: Record<string, string> = {};
+      const response = new EventEmitter() as any;
+      response.statusCode = 200; response.writableFinished = false;
+      response.status = jest.fn((code: number) => { response.statusCode = code; return response; });
+      response.set = jest.fn((value: Record<string, string>) => { Object.assign(headers, value); return response; });
+      response.setHeader = jest.fn();
+      response.headers = headers;
+      return { folder, filePath, target, gameContent, controller, response };
+    }
+
+    it('serves a partial map download with 206, Content-Range, ETag and exact slice bytes', async () => {
+      const hash = 'c'.repeat(64);
+      const { folder, controller, gameContent, response, target } = await setupRangeDownload(hash);
+      try {
+        const stream = await controller.mapDownloadFile('map-id', { headers: { range: 'bytes=2-5' }, user: { id: 5 } } as any, response);
+        const chunks: Buffer[] = [];
+        for await (const chunk of (stream as any).getStream()) chunks.push(Buffer.from(chunk));
+        expect(Buffer.concat(chunks).toString()).toBe('2345');
+        expect(response.status).toHaveBeenCalledWith(206);
+        expect(response.headers).toMatchObject({
+          'Accept-Ranges': 'bytes',
+          'Content-Length': '4',
+          'Content-Range': 'bytes 2-5/10',
+          ETag: `"sha256-${hash}"`,
+          'Cache-Control': 'private, no-store',
+          'Content-Type': 'application/octet-stream',
+        });
+        expect(response.headers['Last-Modified']).toBeTruthy();
+        expect(gameContent.recordDownloadLifecycle).toHaveBeenCalledWith(target, 'started', 5, 'game-content', null, null);
+      } finally {
+        await (await import('fs/promises')).rm(folder, { recursive: true, force: true });
+      }
+    });
+
+    it('advertises Content-Length, Accept-Ranges and ETag on a full map download', async () => {
+      const { folder, controller, response } = await setupRangeDownload();
+      try {
+        const stream = await controller.mapDownloadFile('map-id', { headers: {}, user: { id: 5 } } as any, response);
+        const chunks: Buffer[] = [];
+        for await (const chunk of (stream as any).getStream()) chunks.push(Buffer.from(chunk));
+        expect(Buffer.concat(chunks).toString()).toBe('0123456789');
+        expect(response.status).not.toHaveBeenCalled();
+        expect(response.headers).toMatchObject({ 'Accept-Ranges': 'bytes', 'Content-Length': '10' });
+        expect(response.headers['Content-Range']).toBeUndefined();
+        expect(response.headers.ETag).toBeTruthy();
+      } finally {
+        await (await import('fs/promises')).rm(folder, { recursive: true, force: true });
+      }
+    });
+
+    it('answers 416 for an unsatisfiable map range without recording a started transfer', async () => {
+      const { folder, controller, gameContent, response } = await setupRangeDownload();
+      try {
+        const result = await controller.mapDownloadFile('map-id', { headers: { range: 'bytes=20-30' }, user: { id: 5 } } as any, response);
+        expect(result).toBeUndefined();
+        expect(response.status).toHaveBeenCalledWith(416);
+        expect(response.headers['Content-Range']).toBe('bytes */10');
+        expect(gameContent.recordDownloadLifecycle).not.toHaveBeenCalled();
+        expect(gameContent.recordDownloadCompletion).not.toHaveBeenCalled();
+      } finally {
+        await (await import('fs/promises')).rm(folder, { recursive: true, force: true });
+      }
+    });
+  });
+
   it('redirects RES previews while leaving legacy buffer responses available', async () => {
     const gameContent = { preview: jest.fn().mockResolvedValue({ redirectUrl: 'https://res.example/o/preview/preview.png' }) };
     const controller = new GameContentController(gameContent as any, {} as any);

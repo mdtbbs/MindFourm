@@ -160,4 +160,30 @@ describe('ResourceVersionService', () => {
     expect(manager.query.mock.calls.filter(([sql]: [string]) => sql.includes('FOR UPDATE'))).toHaveLength(2);
     expect(versionRepository.create).toHaveBeenNthCalledWith(1, expect.objectContaining({ status: 'pending_review', published_at: null }));
   });
+
+  it('refreshes the resource latest pointer after deleting the current published version', async () => {
+    const resourceRow = { id: 7, user_id: 9, status: 'approved', latest_published_version_id: 31 };
+    const deleted = { id: 31, resource_id: 7, status: 'published', file_path: '/missing/path', content_hash: 'a'.repeat(64) };
+    const nextLatest = { id: 30, resource_id: 7, status: 'published', file_path: '/files/v30.jar', file_name: 'v30.jar', file_size: 10, mime_type: 'application/java-archive', content_hash: 'b'.repeat(64) };
+    const versionRepository = {
+      findOne: jest.fn().mockResolvedValueOnce(deleted).mockResolvedValueOnce(nextLatest),
+      delete: jest.fn().mockResolvedValue(undefined),
+      manager: { getRepository: jest.fn(() => ({ find: jest.fn().mockResolvedValue([]) })) },
+    };
+    const resourceRepository = { findOne: jest.fn().mockResolvedValue(resourceRow), update: jest.fn().mockResolvedValue(undefined) };
+    const aggregate = { refreshLatestPublishedVersion: jest.fn().mockResolvedValue(nextLatest) };
+    const service = new ResourceVersionService(
+      versionRepository as any, resourceRepository as any,
+      { releaseContentHashClaim: jest.fn() } as any, {} as any,
+      undefined, undefined, undefined, aggregate as any,
+    );
+
+    await service.delete(31, 7, 9);
+
+    expect(aggregate.refreshLatestPublishedVersion).toHaveBeenCalledWith(7);
+    expect(resourceRepository.update).toHaveBeenCalledWith(7, {
+      file_path: '/files/v30.jar', file_name: 'v30.jar', file_size: 10,
+      mime_type: 'application/java-archive', content_hash: 'b'.repeat(64),
+    });
+  });
 });

@@ -1,6 +1,5 @@
 import { Controller, Get, Param, HttpStatus, Query, Req, Res, StreamableFile, NotFoundException, Optional } from '@nestjs/common';
 import { Response } from 'express';
-import { createReadStream } from 'fs';
 import * as fs from 'fs/promises';
 import * as path from 'path';
 import { ApiTags, ApiOkResponse, ApiParam, ApiQuery, ApiResponse } from '@nestjs/swagger';
@@ -21,6 +20,7 @@ import { DownloadGrantService } from '../../downloads/download-grant.service';
 import { DownloadPolicyService } from '../../downloads/download-policy.service';
 import { DownloadEventsService } from '../../downloads/download-events.service';
 import { observeStreamCompletion } from '@common/utils/stream-completion.util';
+import { createRangeReadStream, resolveFileRangeHeaders } from '@common/utils/byte-range.util';
 import { getClientIp } from '@common/utils/client-context.util';
 import { downloadActorKey } from '@common/utils/download-actor.util';
 import { ResourceFileProviderService } from '../resource-file-provider.service';
@@ -148,17 +148,36 @@ export class ResourcesV1Controller {
 
     if (!providerTarget && !target.file.storage_key) throw new NotFoundException('文件存储地址不存在');
     const filePath = providerTarget?.kind === 'managed' ? providerTarget.path : path.resolve(target.file.storage_key!);
+    let fileInfo: Awaited<ReturnType<typeof fs.stat>>;
     try {
-      await fs.access(filePath);
+      fileInfo = await fs.stat(filePath);
     } catch {
       throw new NotFoundException('文件不存在');
     }
+    if (!fileInfo.isFile()) throw new NotFoundException('文件不存在');
+
+    const rangeResponse = resolveFileRangeHeaders({
+      size: fileInfo.size,
+      mtime: fileInfo.mtime,
+      contentHash: target.file.content_hash,
+      range: req?.headers?.range,
+    });
+    if (rangeResponse.status === 416) {
+      // Unsatisfiable range: answer 416 without recording a grant or opening
+      // the file. Returning undefined lets Nest send an empty body.
+      res.status(416);
+      res.set(rangeResponse.headers);
+      return undefined;
+    }
+
     await this.recordDownloadGrant(target, req);
     res.set({
       'Content-Type': target.file.mime_type || 'application/octet-stream',
       'Content-Disposition': attachmentContentDisposition(target.file.original_filename || target.file.display_name || 'file'),
+      ...rangeResponse.headers,
     });
-    const stream = createReadStream(filePath);
+    if (rangeResponse.status === 206) res.status(206);
+    const stream = createRangeReadStream(filePath, rangeResponse.range);
     if (this.downloadEvents) {
       // The shared util keeps this identity identical to the grant ledger's, so
       // one anonymous visitor downloading one file through two routes counts once.

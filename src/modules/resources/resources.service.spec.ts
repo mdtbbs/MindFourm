@@ -83,7 +83,7 @@ jest.mock('./resource-subscriptions.service', () => ({
 }));
 
 import { BadRequestException } from '@nestjs/common';
-import { ResourcesService } from './resources.service';
+import { ResourcesService, DEPENDENCY_TWIN_TABLES } from './resources.service';
 import { ResourceDependencyReadService } from './resource-dependency-read.service';
 import { ResourceVersionCompatibility } from '@entities/resource-version-compatibility.entity';
 import { ResourceVersion } from '@entities/resource-version.entity';
@@ -114,6 +114,7 @@ function createService(overrides: {
     orderBy: jest.fn().mockReturnThis(),
     addOrderBy: jest.fn().mockReturnThis(),
     take: jest.fn().mockReturnThis(),
+    skip: jest.fn().mockReturnThis(),
     getMany: jest.fn().mockResolvedValue([]),
     getOne: jest.fn().mockResolvedValue(null),
     getRawMany: jest.fn().mockResolvedValue([]),
@@ -302,6 +303,30 @@ describe('ResourcesService', () => {
     await expect(service.getForFileAccess(27)).resolves.toMatchObject({
       file_path: null, renderer_status: 'unavailable', renderer_preview_key: null,
     });
+  });
+
+  it('falls back to the canonical latest published version when the pointer is empty', async () => {
+    const resource = { id: 27, user_id: 9, status: 'approved', is_public: 1, category_id: null,
+      latest_published_version_id: null, file_path: '/uploads/.quarantine/resources/initial.jar' };
+    const recommended = { id: 11, resource_id: 27, status: 'published', recommended: 1,
+      published_at: new Date('2026-01-01'), file_path: '/uploads/resources/release.jar',
+      file_name: 'release.jar', file_size: 12, mime_type: 'application/java-archive', content_hash: 'b'.repeat(64) };
+    const newerBeta = { id: 12, resource_id: 27, status: 'published', recommended: 0,
+      published_at: new Date('2026-06-01'), file_path: '/uploads/resources/beta.jar',
+      file_name: 'beta.jar', file_size: 12, mime_type: 'application/java-archive', content_hash: 'c'.repeat(64) };
+    const { service, versionRepository } = createService({
+      resourceRepository: { findOne: jest.fn().mockResolvedValue(resource) },
+      versionRepository: {
+        findOne: jest.fn().mockResolvedValue(null),
+        find: jest.fn().mockResolvedValue([newerBeta, recommended]),
+      },
+    });
+    await expect(service.getForFileAccess(27)).resolves.toMatchObject({
+      file_path: '/uploads/resources/release.jar', file_name: 'release.jar', content_hash: 'b'.repeat(64),
+    });
+    expect(versionRepository.find).toHaveBeenCalledWith(expect.objectContaining({
+      where: { resource_id: 27, status: 'published' },
+    }));
   });
 
   it('denies anonymous file access to pending resources while allowing their owner', async () => {
@@ -987,6 +1012,41 @@ describe('ResourcesService', () => {
     expect(defaultQb.addSelect).toHaveBeenCalledWith('resource.file_path', 'resource_card_file_path');
   });
 
+  it('honours the page parameter as an offset on the public list and admin list', async () => {
+    const publicCase = createService();
+    await publicCase.service.getList({ limit: 20, page: 3 } as any, { scope: 'public' });
+    expect(publicCase.defaultQb.skip).toHaveBeenCalledWith(40);
+    expect(publicCase.defaultQb.take).toHaveBeenCalledWith(21);
+
+    const adminCase = createService();
+    await adminCase.service.getList({ limit: 20, page: 2 } as any, { scope: 'admin' });
+    expect(adminCase.resourceRepository.find).toHaveBeenCalledWith(expect.objectContaining({ skip: 20, take: 21 }));
+
+    // Cursor keeps precedence over page when both are supplied.
+    const cursorCase = createService();
+    await cursorCase.service.getList({ limit: 20, page: 3, cursor: '1:5' } as any, { scope: 'public' });
+    expect(cursorCase.defaultQb.skip).not.toHaveBeenCalled();
+  });
+
+  it('uses the indexed schematic_blocks table for the block filter and keeps the JSON fallback only for legacy rows', async () => {
+    const indexed = createService({
+      dataSource: { query: jest.fn(async (sql: string) => sql.includes('information_schema.tables') ? [{ present: 1 }] : []) },
+    });
+    await indexed.service.getList({ resource_kind: 'schematic', block: 'router' } as any, { scope: 'public' });
+    const indexedCall = indexed.defaultQb.andWhere.mock.calls.find(([clause]) => String(clause).includes('schematic_blocks'));
+    expect(indexedCall).toBeDefined();
+    expect(indexedCall![0]).toContain('block_row.internal_name = :resourceBlock');
+    expect(indexedCall![0]).toContain('schematic_version_metadata');
+    expect(indexedCall![1]).toEqual({ resourceBlock: 'router' });
+
+    const legacy = createService();
+    await legacy.service.getList({ resource_kind: 'schematic', block: 'router' } as any, { scope: 'public' });
+    expect(legacy.defaultQb.andWhere).toHaveBeenCalledWith(
+      `JSON_SEARCH(resource.renderer_metadata_json, 'one', :resourceBlock, NULL, '$.block_types[*].name') IS NOT NULL`,
+      { resourceBlock: 'router' },
+    );
+  });
+
   it('does not force a default status filter for the admin list', async () => {
     const { service, resourceRepository } = createService();
 
@@ -1506,10 +1566,13 @@ describe('ResourcesService mergeResource version-collision evidence (Issue #65)'
     files?: Row[];
     dependencies?: Row[];
     compatibilities?: Row[];
+    extraResources?: Row[];
   }) {
     const resources = [
-      { id: input.sourceId, status: 'approved', is_public: 1, visibility: 'public' },
-      { id: input.targetId, status: 'approved', is_public: 1, visibility: 'public' },
+      { id: input.sourceId, public_id: 'source-public', status: 'approved', is_public: 1, visibility: 'public' },
+      { id: input.targetId, public_id: 'target-public', status: 'approved', is_public: 1, visibility: 'public' },
+      { id: 6, public_id: 'target-lib-public', status: 'approved', is_public: 1, visibility: 'public' },
+      ...(input.extraResources || []),
     ].map((row) => ({
       deleted_at: null, merged_into_resource_id: null, rating_count: 0, rating_sum: 0,
       download_count: 0, view_count: 0, latest_published_version_id: null, metadata_json: '{}',
@@ -1532,13 +1595,49 @@ describe('ResourcesService mergeResource version-collision evidence (Issue #65)'
     } as Record<string, Row[]>;
   }
 
+  const slot = (value: unknown) => {
+    const text = value == null ? '' : String(value).trim();
+    return text === '' ? '\u0001' : text;
+  };
+  /** Mirrors compatibilityContentKey's channel-less comparison (runtime defaults to mindustry). */
+  const sameConstraintIgnoringChannel = (modern: Row, legacy: Row) =>
+    String(modern.runtime || 'mindustry').trim() === String(legacy.runtime || 'mindustry').trim()
+    && slot(modern.game_version) === slot(legacy.game_series)
+    && slot(modern.min_game_version) === slot(legacy.min_version_value)
+    && slot(modern.max_game_version) === slot(legacy.max_version_value)
+    && slot(modern.platform_key) === slot(legacy.platform_key)
+    && slot(modern.confidence) === slot(legacy.confidence)
+    && slot(modern.notes) === slot(legacy.notes);
+
   /** Executes the merge SQL against the in-memory tables. */
-  function createExecutor(store: Record<string, Row[]>, remap: 'symmetric' | 'legacy-only') {
+  function createExecutor(
+    store: Record<string, Row[]>,
+    remap: 'symmetric' | 'legacy-only',
+    options: { channelClosure?: boolean; linkOnly?: boolean; pointerSync?: boolean } = {},
+  ) {
     const mergeLogs: Row[] = [];
+    const channelClosure = options.channelClosure !== false;
+    const linkOnly = options.linkOnly === true;
+    const pointerSync = options.pointerSync !== false;
     const query = async (sql: string, params: any[] = []): Promise<any> => {
       const text = String(sql).replace(/\s+/g, ' ').trim();
 
       if (text.includes('information_schema.tables')) return Object.keys(store).map((table_name) => ({ table_name }));
+      if (text.startsWith('UPDATE resource_version_compatibilities legacy JOIN resource_compatibilities modern')) {
+        if (!channelClosure) return { affectedRows: 0 };
+        const fromVersion = Number(params[0]);
+        let changed = 0;
+        for (const legacy of store.resource_version_compatibilities || []) {
+          if (Number(legacy.resource_version_id) !== fromVersion || legacy.channel != null) continue;
+          const modern = (store.resource_compatibilities || []).find((candidate) =>
+            Number(candidate.resource_version_id) === Number(legacy.resource_version_id)
+            && candidate.channel != null
+            && (Number(candidate.legacy_source_id) === Number(legacy.id)
+              || (!linkOnly && candidate.legacy_source_id == null && sameConstraintIgnoringChannel(candidate, legacy))));
+          if (modern) { legacy.channel = modern.channel; changed += 1; }
+        }
+        return { affectedRows: changed };
+      }
       if (/^SELECT \* FROM resources WHERE id IN/.test(text)) {
         return store.resources.filter((row) => params.includes(Number(row.id)));
       }
@@ -1569,6 +1668,7 @@ describe('ResourcesService mergeResource version-collision evidence (Issue #65)'
         if (!store[table]) return { affectedRows: 0 };
         // Pre-fix path: nothing ever remapped the modern twins.
         if (remap === 'legacy-only' && MODERN_TWIN_TABLES.includes(table)) return { affectedRows: 0 };
+        if (!pointerSync && column === 'target_resource_id') return { affectedRows: 0 };
         const to = params[0];
         const from = new Set((many ? params.slice(1) : [params[1]]).map(Number));
         const rows = store[table].filter((row) => from.has(Number(row[key])));
@@ -1581,9 +1681,17 @@ describe('ResourcesService mergeResource version-collision evidence (Issue #65)'
     return { query, mergeLogs };
   }
 
-  async function runMerge(input: { store: Record<string, Row[]>; remap: 'symmetric' | 'legacy-only'; sourceId: number; targetId: number }) {
+  async function runMerge(input: {
+    store: Record<string, Row[]>;
+    remap: 'symmetric' | 'legacy-only';
+    sourceId: number;
+    targetId: number;
+    channelClosure?: boolean;
+    linkOnly?: boolean;
+    pointerSync?: boolean;
+  }) {
     const service = Object.create(ResourcesService.prototype) as ResourcesService;
-    const executor = createExecutor(input.store, input.remap);
+    const executor = createExecutor(input.store, input.remap, input);
     const manager: any = {
       query: executor.query,
       createQueryBuilder: jest.fn().mockReturnValue({
@@ -1601,6 +1709,17 @@ describe('ResourcesService mergeResource version-collision evidence (Issue #65)'
 
   /** Feeds post-merge tables to the real read projection. */
   function createReader(store: Record<string, Row[]>) {
+    const resourcesById = new Map((store.resources || []).map((row) => [Number(row.id), row]));
+    const withTargetPublicId = (row: Row): Row => {
+      const target = resourcesById.get(Number(row.target_resource_id));
+      const visible = Boolean(target)
+        && Number(target.is_public) === 1
+        && !target.deleted_at
+        && ['approved', 'published'].includes(String(target.status))
+        && (target.visibility == null || target.visibility !== 'private')
+        && target.merged_into_resource_id == null;
+      return { ...row, target_public_id: visible ? target.public_id || null : null };
+    };
     const dataSource = {
       query: jest.fn(async (sql: string, params: number[] = []) => {
         const text = String(sql);
@@ -1608,14 +1727,14 @@ describe('ResourcesService mergeResource version-collision evidence (Issue #65)'
         const onVersions = (rows: Row[]) => rows.filter((row) => params.includes(Number(row.resource_version_id)));
         if (text.includes('FROM resource_version_dependencies')) {
           const copied = new Set((store.resource_dependencies || []).map((row) => row.legacy_source_id).filter(Boolean));
-          return onVersions(store.resource_version_dependencies || []).filter((row) => !copied.has(row.id));
+          return onVersions(store.resource_version_dependencies || []).filter((row) => !copied.has(row.id)).map(withTargetPublicId);
         }
         if (text.includes('FROM resource_version_compatibilities')) {
           const channels = new Map((store.resource_versions || []).map((row) => [Number(row.id), row.release_channel ?? null]));
           return onVersions(store.resource_version_compatibilities || [])
             .map((row) => ({ ...row, version_release_channel: channels.get(Number(row.resource_version_id)) ?? null }));
         }
-        if (text.includes('FROM resource_dependencies')) return onVersions(store.resource_dependencies || []);
+        if (text.includes('FROM resource_dependencies')) return onVersions(store.resource_dependencies || []).map(withTargetPublicId);
         if (text.includes('FROM resource_compatibilities')) return onVersions(store.resource_compatibilities || []);
         return [];
       }),
@@ -1627,6 +1746,10 @@ describe('ResourcesService mergeResource version-collision evidence (Issue #65)'
   const labels = (rows: Row[]) => rows.map((row) => row.origin
     ? `${row.origin}:${row.game_version ?? row.min_version ?? 'none'}`
     : `${row.source}#${row.target_resource_id ?? 'null'}`);
+  /** Same, plus the channel dimension for the A4 channel-difference cases. */
+  const compatLabels = (rows: Row[]) => rows.map((row) => `${row.origin}:${row.game_version ?? row.min_version ?? 'none'}@${row.channel ?? 'null'}`);
+  /** Dependency rows with the public target id the M2/M1 readers actually project. */
+  const publicLabels = (rows: Row[]) => rows.map((row) => `${row.source}#${row.target_resource_id ?? 'null'}@${row.target_public_id ?? 'null'}`);
 
   /** A1 invariant: every legacy row and its modern twin sit on the same version. */
   function twinSymmetryViolations(store: Record<string, Row[]>) {
@@ -1664,10 +1787,11 @@ describe('ResourcesService mergeResource version-collision evidence (Issue #65)'
       { id: 100, resource_id: 7, version: '1.0', status: 'published', release_channel: 'release' },
     ],
     compatibilities: [
-      // Target side: the application double-write (legacy has no channel, modern takes release_channel).
+      // Target side: a migration-paired mirror (`legacy_source_id` links the
+      // legacy row to its modern twin; the legacy row's channel stays NULL).
       { id: 11, origin: 'legacy', resource_version_id: 100, runtime: 'mindustry', min_version_value: '146', max_version_value: '146', channel: null, provenance: 'user_declared' },
       { id: 1, origin: 'modern', resource_version_id: 100, runtime: 'mindustry', min_game_version: '146', max_game_version: '146', channel: 'release', source: 'author', legacy_source_id: 11 },
-      // Source side: the same pair, declaring a different constraint.
+      // Source side: the same mirrored pair, declaring a different constraint.
       { id: 12, origin: 'legacy', resource_version_id: 200, runtime: 'mindustry', min_version_value: '147', max_version_value: '147', channel: null, provenance: 'user_declared' },
       { id: 2, origin: 'modern', resource_version_id: 200, runtime: 'mindustry', min_game_version: '147', max_game_version: '147', channel: 'release', source: 'author', legacy_source_id: 12 },
     ],
@@ -1705,7 +1829,12 @@ describe('ResourcesService mergeResource version-collision evidence (Issue #65)'
     // Union of both sides' declarations, every row projected from the modern table.
     expect(labels((await reader.collectCompatibilities([100])).get(100)!)).toEqual(['modern:146', 'modern:147']);
     // Union of both sides' dependencies — the source-side one is not swallowed.
-    expect(labels((await reader.collectDependencies([100])).get(100)!)).toEqual(['modern#6', 'modern#7']);
+    const dependencies = (await reader.collectDependencies([100])).get(100)!;
+    expect(labels(dependencies)).toEqual(['modern#6', 'modern#7']);
+    // K1's real hazard is `target_public_id` degrading to NULL after the merge:
+    // a pointer left on the merged-away source is suppressed by the reader's
+    // visibility predicate, while the remapped pointer resolves the target UUID.
+    expect(publicLabels(dependencies)).toEqual(['modern#6@target-lib-public', 'modern#7@target-public']);
   }
 
   it('A1: remaps both legacy tables and their modern twins onto the target version', async () => {
@@ -1731,9 +1860,21 @@ describe('ResourcesService mergeResource version-collision evidence (Issue #65)'
 
     // The pre-fix path leaves a legacy residue on the same data.
     const legacyOnly = makeStore(clone(equal));
-    await runMerge({ store: legacyOnly, remap: 'legacy-only', ...baseInput });
+    await runMerge({ store: legacyOnly, remap: 'legacy-only', channelClosure: false, ...baseInput });
     expect(labels((await createReader(legacyOnly).collectCompatibilities([100])).get(100)!))
       .toEqual(['modern:146', 'legacy:146']);
+  });
+
+  it('Issue #85 item2: application double-write collision (legacy_source_id NULL) is remapped without residue', async () => {
+    // The real application write path never sets `legacy_source_id`; this
+    // variant pins that shape (the migrated fixture above uses linked twins).
+    const appWritten = clone(baseInput);
+    appWritten.compatibilities = appWritten.compatibilities.map((row) => ({ ...row, legacy_source_id: null }));
+    const store = makeStore(appWritten);
+    await runMerge({ store, remap: 'symmetric', ...appWritten });
+    expect(labels((await createReader(store).collectCompatibilities([100])).get(100)!))
+      .toEqual(['modern:146', 'modern:147']);
+    expect(twinSymmetryViolations(store)).toEqual([]);
   });
 
   it('A3: the pre-fix write path makes the A1 assertions fail (no always-green assertion)', async () => {
@@ -1815,6 +1956,144 @@ describe('ResourcesService mergeResource version-collision evidence (Issue #65)'
     await runMerge({ store: legacyOnly, remap: 'legacy-only', ...baseInput });
     expect(resourceMatchesGameVersion(legacyOnly, 7, '147')).toBe(false);
     expect(resourceMatchesGameVersion(legacyOnly, 7, '146')).toBe(true);
+  });
+
+  /**
+   * Issue #85 item 1/6: A4 sub-form — colliding versions declare different
+   * release channels while the application double-wrote compatibility rows
+   * (legacy channel NULL, modern channel = source release_channel, and
+   * legacy_source_id NULL because the app writer never sets that column).
+   * Without materialising the legacy row's channel, the post-merge reader
+   * bridges it through the *target* version's release channel and leaves a
+   * `legacy:... @null` residue.
+   */
+  function appDoubleWriteChannelDiff(options: { equalConstraint?: boolean } = {}) {
+    const input = clone(baseInput);
+    input.versions = input.versions.map((row) => row.id === 200 ? { ...row, release_channel: 'beta' } : row);
+    input.compatibilities = input.compatibilities.map((row) => {
+      const source = row.resource_version_id === 200;
+      const normalized = { ...row, legacy_source_id: null };
+      if (options.equalConstraint && source) {
+        normalized.origin === 'legacy'
+          ? Object.assign(normalized, { min_version_value: '146', max_version_value: '146' })
+          : Object.assign(normalized, { min_game_version: '146', max_game_version: '146' });
+      }
+      if (source) normalized.channel = normalized.origin === 'modern' ? 'beta' : null;
+      return normalized;
+    });
+    return input;
+  }
+
+  it('A4 (unequal constraint): materialises the legacy channel so a channel-different double write leaves no legacy residue', async () => {
+    const input = appDoubleWriteChannelDiff();
+    const store = makeStore(clone(input));
+    await runMerge({ store, remap: 'symmetric', ...input });
+    expect(compatLabels((await createReader(store).collectCompatibilities([100])).get(100)!))
+      .toEqual(['modern:146@release', 'modern:147@beta']);
+    // The legacy row was materialised to the source's declared channel, not
+    // blindly to the target version's channel.
+    expect(store.resource_version_compatibilities.find((row) => row.id === 12)?.channel).toBe('beta');
+
+    // Pre-fix code (no channel closure) leaves the residue on the same fixture.
+    const unfixed = makeStore(clone(input));
+    await runMerge({ store: unfixed, remap: 'symmetric', channelClosure: false, ...input });
+    expect(compatLabels((await createReader(unfixed).collectCompatibilities([100])).get(100)!))
+      .toEqual(['modern:146@release', 'modern:147@beta', 'legacy:147@null']);
+
+    // Scheme A alone (link-only) cannot close an application double-write:
+    // legacy_source_id is NULL on both rows, so the same-constraint branch is
+    // what makes this regression fail without item 1's content match.
+    const linkOnly = makeStore(clone(input));
+    await runMerge({ store: linkOnly, remap: 'symmetric', linkOnly: true, ...input });
+    expect(compatLabels((await createReader(linkOnly).collectCompatibilities([100])).get(100)!))
+      .toEqual(['modern:146@release', 'modern:147@beta', 'legacy:147@null']);
+  });
+
+  it('A4 (equal constraint + channel diff): leaves two modern rows and no legacy residue', async () => {
+    const input = appDoubleWriteChannelDiff({ equalConstraint: true });
+    const store = makeStore(clone(input));
+    await runMerge({ store, remap: 'symmetric', ...input });
+    expect(compatLabels((await createReader(store).collectCompatibilities([100])).get(100)!))
+      .toEqual(['modern:146@release', 'modern:146@beta']);
+
+    const unfixed = makeStore(clone(input));
+    await runMerge({ store: unfixed, remap: 'symmetric', channelClosure: false, ...input });
+    expect(compatLabels((await createReader(unfixed).collectCompatibilities([100])).get(100)!))
+      .toEqual(['modern:146@release', 'modern:146@beta', 'legacy:146@null']);
+  });
+
+  it('A4 (migrated twin): linked legacy row adopts the modern channel; a NULL mirror stays clean', async () => {
+    const linked = clone(baseInput);
+    linked.versions = linked.versions.map((row) => row.id === 200 ? { ...row, release_channel: 'beta' } : row);
+    linked.compatibilities = linked.compatibilities.map((row) => row.resource_version_id === 200
+      ? { ...row, channel: row.origin === 'modern' ? 'beta' : null }
+      : row);
+    const store = makeStore(clone(linked));
+    await runMerge({ store, remap: 'symmetric', ...linked });
+    expect(compatLabels((await createReader(store).collectCompatibilities([100])).get(100)!))
+      .toEqual(['modern:146@release', 'modern:147@beta']);
+
+    // Migrated mirror where both sides store channel NULL: the closure must
+    // NOT invent a release channel on the legacy row (Scheme B alone would).
+    const nullMirror = clone(linked);
+    nullMirror.compatibilities = nullMirror.compatibilities.map((row) => ({ ...row, channel: null }));
+    const clean = makeStore(clone(nullMirror));
+    await runMerge({ store: clean, remap: 'symmetric', ...nullMirror });
+    const nullLegacy = clean.resource_version_compatibilities.find((row) => row.id === 12);
+    expect(nullLegacy?.channel).toBeNull();
+    expect(compatLabels((await createReader(clean).collectCompatibilities([100])).get(100)!))
+      .toEqual(['modern:146@null', 'modern:147@null']);
+  });
+
+  /**
+   * Issue #85 增补项 5: source and target each declared the same application
+   * dependency (`legacy_source_id NULL`). After the symmetric remap the target
+   * reads the same relationship twice. The safe default here is to KEEP both
+   * rows (no loss, no read-side or write-side dedup semantic change); this pin
+   * documents that choice and gives its exact reading. Deduplication would be
+   * a product-visible semantic change and needs a business decision.
+   */
+  it('增补项5: keeps both rows when source and target each declared the same app dependency (accepted duplicate)', async () => {
+    const duplicate = clone(baseInput);
+    duplicate.dependencies = [
+      { id: 3, origin: 'modern', resource_version_id: 100, dependency_type: 'required', target_resource_id: 6, sort_order: 0, external_identifier: 'shared-lib', legacy_source_id: null },
+      { id: 5, origin: 'modern', resource_version_id: 200, dependency_type: 'required', target_resource_id: 6, sort_order: 0, external_identifier: 'shared-lib', legacy_source_id: null },
+    ];
+    const store = makeStore(duplicate);
+    await runMerge({ store, remap: 'symmetric', ...duplicate });
+    const deps = (await createReader(store).collectDependencies([100])).get(100)!;
+    expect(labels(deps)).toEqual(['modern#6', 'modern#6']);
+    expect(publicLabels(deps)).toEqual(['modern#6@target-lib-public', 'modern#6@target-lib-public']);
+  });
+
+  /**
+   * Issue #85 item 3 (K1): the real hazard is `target_public_id` becoming
+   * NULL. When the target pointer sync is disabled, the source dependency row
+   * stays pointed at the merged-away source resource, whose public_id the
+   * reader suppresses — the assertion below turns red without the pointer sync.
+   */
+  it('K1: target_public_id degrades to null when the dependency pointer sync is missing', async () => {
+    const store = collisionFixture();
+    await runMerge({ store, remap: 'symmetric', pointerSync: false, ...baseInput });
+    const deps = (await createReader(store).collectDependencies([100])).get(100)!;
+    expect(publicLabels(deps)).toEqual(['modern#6@target-lib-public', 'modern#8@null']);
+    expect(publicLabels(deps)).not.toContain('modern#8@target-public');
+  });
+
+  it('item4: dependency pointer sync is bound to an explicit twin constant, independent of EVIDENCE_TWIN_TABLES order', async () => {
+    expect(DEPENDENCY_TWIN_TABLES).toEqual(['resource_version_dependencies', 'resource_dependencies']);
+    const serviceSource = require('fs').readFileSync(require('path').join(__dirname, 'resources.service.ts'), 'utf8');
+    expect(serviceSource).not.toMatch(/const \[DEPENDENCY_TWIN_TABLES\]/);
+    // A compatibility row carrying a stray target_resource_id must never be
+    // touched by the pointer sync; only the two dependency tables are.
+    const store = collisionFixture();
+    for (const row of store.resource_version_compatibilities) row.target_resource_id = 8;
+    for (const row of store.resource_compatibilities) row.target_resource_id = 8;
+    await runMerge({ store, remap: 'symmetric', ...baseInput });
+    expect(store.resource_version_compatibilities.map((row) => row.target_resource_id)).toEqual([8, 8]);
+    expect(store.resource_compatibilities.map((row) => row.target_resource_id)).toEqual([8, 8]);
+    expect(store.resource_version_dependencies.map((row) => row.target_resource_id)).toEqual([7]);
+    expect(store.resource_dependencies.map((row) => row.target_resource_id)).toEqual([6, 7]);
   });
 
   it('keeps the collision mapping in the merge log for the affected version pair', async () => {

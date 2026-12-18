@@ -18,6 +18,17 @@ export default function ResourceEditPageContent({ resource }: { resource: Resour
       </nav>
       <h1 className="mb-2 text-2xl font-bold text-[var(--text)]">{t('resourceEdit.pageTitle')}</h1>
       <p className="mb-6 text-sm text-[var(--text-muted)]">{t('resourceEdit.pageDescription')}</p>
+      {resource.resource_kind === 'pack' ? (
+        <div className="mb-6 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[var(--border)] bg-[var(--bg-card)] p-4">
+          <div>
+            <p className="text-sm font-semibold text-[var(--text)]">{t('packItems.title')}</p>
+            <p className="mt-1 text-xs text-[var(--text-muted)]">{t('packItems.manageWorkbenchHint')}</p>
+          </div>
+          <Link href={`/resources/${encodeURIComponent(resource.public_id || String(resource.id))}/workbench`} className="inline-flex min-h-11 items-center justify-center rounded-lg border border-[var(--primary)] px-4 text-sm font-medium text-[var(--primary-text)] hover:bg-[var(--primary-soft)]">
+            {t('packItems.manageWorkbench')}
+          </Link>
+        </div>
+      ) : null}
       <ResourceEditForm resource={resource} />
     </div>
   );

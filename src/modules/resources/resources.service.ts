@@ -66,6 +66,10 @@ import {
   unresolvedRequiredDependencySql,
 } from './resource-mod-dependency-filter';
 import { normalizeCompatibilityConfidence, normalizeCompatibilityProvenance, V1CompatibilityConfidence, V1CompatibilityProvenance } from './compatibility-vocabulary';
+import {
+  LATEST_PUBLISHED_VERSION_ORDER_OBJECT,
+  selectLatestPublishedVersion,
+} from './resource-latest-version.util';
 
 export interface ResourceFileMeta {
   file_name: string;
@@ -109,8 +113,20 @@ const EVIDENCE_TWIN_TABLES: Array<[string, string]> = [
   ['resource_version_dependencies', 'resource_dependencies'],
   ['resource_version_compatibilities', 'resource_compatibilities'],
 ];
-// Only the dependency pair carries a `target_resource_id` pointer.
-const [DEPENDENCY_TWIN_TABLES] = EVIDENCE_TWIN_TABLES;
+// Only the dependency pair carries a `target_resource_id` pointer. This is an
+// explicit constant rather than a destructured first entry of
+// EVIDENCE_TWIN_TABLES: reordering that array must never silently redirect the
+// target pointer sync to the compatibility tables.
+export const DEPENDENCY_TWIN_TABLES: readonly string[] = [
+  'resource_version_dependencies',
+  'resource_dependencies',
+];
+
+// Schematics can carry thousands of block types; the block filter must go
+// through the indexed version table (`schematic_blocks`) instead of scanning
+// every resource's JSON metadata. Legacy rows without persisted version
+// metadata keep the JSON fallback. Availability is cached per DataSource.
+const schematicBlocksAvailability = new WeakMap<DataSource, Promise<boolean>>();
 
 @Injectable()
 export class ResourcesService {
@@ -1413,11 +1429,27 @@ export class ResourcesService {
     return { clause: clauses.join(' AND '), parameters };
   }
 
+  /** True when the V2 schematic block table exists for the indexed block filter. */
+  private schematicBlocksIndexed(): Promise<boolean> {
+    const dataSource = this.dataSource;
+    if (!dataSource || typeof dataSource.query !== 'function') return Promise.resolve(false);
+    let pending = schematicBlocksAvailability.get(dataSource);
+    if (!pending) {
+      pending = dataSource.query(
+        `SELECT 1 AS present FROM information_schema.tables WHERE table_schema = DATABASE() AND table_name = ? LIMIT 1`,
+        ['schematic_blocks'],
+      ).then((rows: unknown[]) => Array.isArray(rows) && rows.length > 0).catch(() => false);
+      schematicBlocksAvailability.set(dataSource, pending);
+    }
+    return pending;
+  }
+
   async getList(
     query: QueryResourcesDto,
     options: { scope?: ResourceListScope; featuredOnly?: boolean; trendingOnly?: boolean } = {},
   ): Promise<any> {
     const {
+      page,
       limit = 20,
       category_id,
       search,
@@ -1513,10 +1545,18 @@ export class ResourcesService {
       }
       if (block?.trim()) {
         qb.andWhere('(resource.file_path IS NULL OR resource.file_path NOT LIKE :quarantineResourcePath)', { quarantineResourcePath: '%/.quarantine/%' });
-        qb.andWhere(
-          `JSON_SEARCH(resource.renderer_metadata_json, 'one', :resourceBlock, NULL, '$.block_types[*].name') IS NOT NULL`,
-          { resourceBlock: block.trim() },
-        );
+        const blockValue = block.trim();
+        if (await this.schematicBlocksIndexed()) {
+          qb.andWhere(
+            `(EXISTS (SELECT 1 FROM resource_versions block_version INNER JOIN schematic_blocks block_row ON block_row.resource_version_id = block_version.id WHERE block_version.resource_id = resource.id AND block_version.status = 'published' AND block_row.internal_name = :resourceBlock) OR (NOT EXISTS (SELECT 1 FROM resource_versions metadata_version INNER JOIN schematic_version_metadata version_metadata ON version_metadata.resource_version_id = metadata_version.id WHERE metadata_version.resource_id = resource.id AND metadata_version.status = 'published') AND JSON_SEARCH(resource.renderer_metadata_json, 'one', :resourceBlock, NULL, '$.block_types[*].name') IS NOT NULL))`,
+            { resourceBlock: blockValue },
+          );
+        } else {
+          qb.andWhere(
+            `JSON_SEARCH(resource.renderer_metadata_json, 'one', :resourceBlock, NULL, '$.block_types[*].name') IS NOT NULL`,
+            { resourceBlock: blockValue },
+          );
+        }
       }
       if (width !== undefined) {
         qb.andWhere('(resource.file_path IS NULL OR resource.file_path NOT LIKE :quarantineResourcePath)', { quarantineResourcePath: '%/.quarantine/%' });
@@ -1608,6 +1648,12 @@ export class ResourcesService {
         } catch {
           // Ignore invalid cursors.
         }
+      } else if (page !== undefined && Number(page) > 1) {
+        // `page` is a real offset control on the public list contract (same
+        // parameter the profile list honours); without this offset the DTO
+        // accepted it and silently ignored it. Cursor pagination keeps
+        // precedence when both are supplied.
+        qb.skip((Number(page) - 1) * Number(limit));
       }
 
       if (options.trendingOnly) qb.orderBy('trending_score', 'DESC').addOrderBy('resource.id', 'DESC');
@@ -1686,7 +1732,7 @@ export class ResourcesService {
       }
     }
 
-    const resources = await this.resourceRepository.find({
+    const adminFindOptions: Record<string, any> = {
       where: cursorCondition.length > 0
         ? [{ ...where, ...cursorCondition[0] }, { ...where, ...cursorCondition[1] }]
         : where,
@@ -1696,7 +1742,11 @@ export class ResourcesService {
         id: 'DESC',
       },
       take: Number(limit) + 1,
-    });
+    };
+    if (!cursor && page !== undefined && Number(page) > 1) {
+      adminFindOptions.skip = (Number(page) - 1) * Number(limit);
+    }
+    const resources = await this.resourceRepository.find(adminFindOptions);
 
     const hasMore = resources.length > Number(limit);
     if (hasMore) {
@@ -1945,11 +1995,21 @@ export class ResourcesService {
     });
     if (!resource) throw new NotFoundException('资源不存在');
     await this.assertResourceVisible(resource, viewer);
-    const publishedVersion = resource.latest_published_version_id
+    let publishedVersion = resource.latest_published_version_id
       ? await this.versionRepository.findOne({
         where: { id: resource.latest_published_version_id, resource_id: id, status: 'published' },
       })
       : null;
+    if (!publishedVersion) {
+      // No usable pointer (legacy row, withdrawn target): resolve the same
+      // canonical latest published version every other reader uses instead of
+      // silently falling back to the legacy resource-level file path.
+      const candidates = await this.versionRepository.find({
+        where: { resource_id: id, status: 'published' },
+        order: LATEST_PUBLISHED_VERSION_ORDER_OBJECT,
+      });
+      publishedVersion = selectLatestPublishedVersion({ latest_published_version_id: null }, candidates || []);
+    }
     if (publishedVersion) {
       resource.file_path = publishedVersion.file_path;
       resource.file_name = publishedVersion.file_name;
@@ -2431,6 +2491,39 @@ export class ResourcesService {
               SET resource_version_id = ?, role = CASE WHEN role = 'primary' THEN 'supplementary' ELSE role END,
                   sort_order = 1000000 + id
               WHERE resource_version_id = ? AND availability_status = 'available'`, [existing.id, oldId]) > 0;
+            // A4: the read projection bridges a legacy NULL-channel row with
+            // its version's release_channel. When the colliding versions had
+            // different channels, moving the legacy row to the target turns
+            // that bridge into the target's channel and its modern twin (which
+            // carries the source's channel) no longer absorbs it — leaving a
+            // `legacy:... @null` residue. Materialise the channel declared by
+            // the paired modern row while both rows still sit on the source
+            // version:
+            //   - a migrated twin is linked by `legacy_source_id`;
+            //   - an application double-write has `legacy_source_id IS NULL`,
+            //     so it is matched by same-version same-constraint content and
+            //     only when the modern row declares a non-null channel.
+            // A migrated mirror whose modern channel is NULL is left untouched
+            // (writing the release channel there would create the very residue
+            // this closes). Non-linked legacy-only rows keep their NULL channel.
+            if (present.has('resource_version_compatibilities') && present.has('resource_compatibilities')) {
+              await safely('resource_version_compatibilities', `UPDATE resource_version_compatibilities legacy
+                JOIN resource_compatibilities modern
+                  ON modern.resource_version_id = legacy.resource_version_id
+                 AND modern.channel IS NOT NULL
+                 AND (modern.legacy_source_id = legacy.id OR (
+                   modern.legacy_source_id IS NULL
+                   AND COALESCE(NULLIF(TRIM(modern.runtime), ''), 'mindustry') = COALESCE(NULLIF(TRIM(legacy.runtime), ''), 'mindustry')
+                   AND COALESCE(TRIM(modern.game_version), '') = COALESCE(TRIM(legacy.game_series), '')
+                   AND COALESCE(TRIM(modern.min_game_version), '') = COALESCE(TRIM(legacy.min_version_value), '')
+                   AND COALESCE(TRIM(modern.max_game_version), '') = COALESCE(TRIM(legacy.max_version_value), '')
+                   AND COALESCE(TRIM(modern.platform_key), '') = COALESCE(TRIM(legacy.platform_key), '')
+                   AND COALESCE(TRIM(modern.confidence), '') = COALESCE(TRIM(legacy.confidence), '')
+                   AND COALESCE(TRIM(modern.notes), '') = COALESCE(TRIM(legacy.notes), '')
+                 ))
+                SET legacy.channel = modern.channel
+                WHERE legacy.resource_version_id = ? AND legacy.channel IS NULL`, [oldId]);
+            }
             // Legacy rows and their modern twins move together. Remapping only
             // the legacy side leaves the twin on the merged (now unreachable)
             // source version, which the readers project as a foreign/duplicate
@@ -3064,10 +3157,10 @@ export class ResourcesService {
    * here instead would name a different row whenever the pointer and the
    * newest published row diverge (a merged-in version can carry a later
    * `published_at` than the pointer), and the completion would be attributed
-   * to a file that never left the server. The newest published row stays as
-   * the fallback for the states where the pointer yields no published row —
-   * unchanged from the previous resolution, so the caller's path check still
-   * refuses to credit a row whose bytes did not flow.
+   * to a file that never left the server. The shared canonical latest
+   * published selector (`resource-latest-version.util`) stays as the fallback
+   * for the states where the pointer yields no published row, so the caller's
+   * path check still refuses to credit a row whose bytes did not flow.
    */
   private async resolveBareDownloadVersion(resourceId: number): Promise<ResourceVersion | null> {
     const resource = await this.resourceRepository.findOne({ where: { id: resourceId }, select: ['id', 'latest_published_version_id'] });
@@ -3079,12 +3172,11 @@ export class ResourcesService {
       });
       if (pointed) return pointed;
     }
-    const newest = await this.versionRepository.find({
+    const candidates = await this.versionRepository.find({
       where: { resource_id: resourceId, status: 'published' },
-      order: { published_at: 'DESC', revision: 'DESC', id: 'DESC' },
-      take: 1,
+      order: LATEST_PUBLISHED_VERSION_ORDER_OBJECT,
     });
-    return newest[0] ?? null;
+    return selectLatestPublishedVersion({ latest_published_version_id: null }, candidates || []);
   }
 
   async updateStatus(
@@ -3221,7 +3313,7 @@ export class ResourcesService {
       if (status === RESOURCE_STATUS_APPROVED) {
         const latestPublishedVersion = await this.versionRepository.findOne({
           where: { resource_id: id, status: 'published' },
-          order: { published_at: 'DESC', created_at: 'DESC', revision: 'DESC', id: 'DESC' },
+          order: LATEST_PUBLISHED_VERSION_ORDER_OBJECT,
         });
         if (latestPublishedVersion?.file_path) {
           const publishedResource = {
