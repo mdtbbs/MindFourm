@@ -56,7 +56,7 @@ authTest.describe('Resource Categories - Admin Management', () => {
 
     // Fill in the form
     await authenticatedPage.getByLabel('名称').fill(categoryName);
-    await authenticatedPage.getByLabel('Slug').fill(categorySlug);
+    await authenticatedPage.getByLabel('短链接标识').fill(categorySlug);
     await authenticatedPage.getByLabel('描述').fill('E2E测试自动创建的分类');
 
     // Save
@@ -80,7 +80,7 @@ authTest.describe('Resource Categories - Admin Management', () => {
 
     await authenticatedPage.getByRole('button', { name: '新建分类' }).click();
     await authenticatedPage.getByLabel('名称').fill(categoryName);
-    await authenticatedPage.getByLabel('Slug').fill(categorySlug);
+    await authenticatedPage.getByLabel('短链接标识').fill(categorySlug);
     await authenticatedPage.getByRole('button', { name: '保存' }).click();
 
     // Wait for it to appear
@@ -122,7 +122,7 @@ authTest.describe('Resource Categories - Admin Management', () => {
 
     await authenticatedPage.getByRole('button', { name: '新建分类' }).click();
     await authenticatedPage.getByLabel('名称').fill(originalName);
-    await authenticatedPage.getByLabel('Slug').fill(categorySlug);
+    await authenticatedPage.getByLabel('短链接标识').fill(categorySlug);
     await authenticatedPage.getByRole('button', { name: '保存' }).click();
 
     // Wait for it to appear
@@ -165,7 +165,7 @@ authTest.describe('Resource Categories - Admin Management', () => {
     // Create the category
     await authenticatedPage.getByRole('button', { name: '新建分类' }).click();
     await authenticatedPage.getByLabel('名称').fill(categoryName);
-    await authenticatedPage.getByLabel('Slug').fill(categorySlug);
+    await authenticatedPage.getByLabel('短链接标识').fill(categorySlug);
     await authenticatedPage.getByRole('button', { name: '保存' }).click();
 
     await authExpect(
@@ -212,18 +212,21 @@ authTest.describe('Resource Categories - Admin Management', () => {
 
     await authenticatedPage.getByRole('button', { name: '新建分类' }).click();
     await authenticatedPage.getByLabel('名称').fill(categoryName);
-    await authenticatedPage.getByLabel('Slug').fill(categorySlug);
+    await authenticatedPage.getByLabel('短链接标识').fill(categorySlug);
     await authenticatedPage.getByRole('button', { name: '保存' }).click();
 
     await authExpect(
       authenticatedPage.locator(`text=${categoryName}`),
     ).toBeVisible({ timeout: 15000 });
 
-    // Delete the category (handle the confirm dialog)
-    authenticatedPage.on('dialog', (dialog) => dialog.accept());
-
     const categoryRow = authenticatedPage.locator('tr', { hasText: categoryName });
     await categoryRow.locator('button:has-text("删除")').click();
+
+    // Deletion is confirmed through the in-app InteractionDialogHost, not a
+    // native window.confirm() dialog, so confirm it explicitly.
+    const confirmDialog = authenticatedPage.getByRole('dialog');
+    await authExpect(confirmDialog).toBeVisible({ timeout: 5000 });
+    await confirmDialog.getByRole('button', { name: '确定', exact: true }).click();
 
     // Category should be removed from the table
     await authExpect(

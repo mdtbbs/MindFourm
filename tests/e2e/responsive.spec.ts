@@ -14,7 +14,7 @@
  */
 
 import { test, expect } from '@playwright/test';
-import { test as authTest, expect as authExpect } from '../fixtures/auth.fixture';
+import { adminTest } from '../fixtures/auth.fixture';
 
 // ---------------------------------------------------------------------------
 // Desktop sidebar — viewport height on long pages (Task 1)
@@ -73,46 +73,50 @@ test.describe('Responsive Layout – Desktop Sidebar', () => {
 // Admin sidebar — responsive offset at tablet (Task 2)
 // ---------------------------------------------------------------------------
 
-authTest.describe('Responsive Layout – Admin Sidebar', () => {
-  authTest('admin content offset adjusts at tablet breakpoint', async ({ authenticatedPage }) => {
+adminTest.describe('Responsive Layout – Admin Sidebar', () => {
+  adminTest('admin content offset adjusts at tablet breakpoint', async ({ authenticatedPage }) => {
     await authenticatedPage.setViewportSize({ width: 1024, height: 768 });
     await authenticatedPage.goto('/admin', { waitUntil: 'domcontentloaded', timeout: 60000 });
 
-    // Wait for the admin layout to render
-    const sidebar = authenticatedPage.locator('[data-testid="admin-sidebar"]');
-    await authExpect(sidebar).toBeVisible({ timeout: 10000 });
+    // Wait for the Admin 2.0 shell to render
+    const sidebar = authenticatedPage.locator('.admin-v2-sidebar-stack');
+    await expect(sidebar).toBeVisible({ timeout: 10000 });
 
-    // At tablet (≤ 1024px), .admin-content uses margin-left: var(--sidebar-width-collapsed)
-    // which is 60px — less than the desktop offset of var(--sidebar-width) = 200px.
-    const contentMarginLeft = await authenticatedPage.evaluate(() => {
-      const content = document.querySelector('.admin-content');
+    // At tablet widths (769–1180px), Admin 2.0 narrows the rail from 72px to
+    // 64px and the section menu from 232px to 210px, so the workspace content
+    // offset is smaller than the desktop offset.
+    const readContentOffset = () => authenticatedPage.evaluate(() => {
+      const content = document.querySelector('.admin-v2-workspace');
       if (!content) return -1;
-      return parseInt(
-        window.getComputedStyle(content).marginLeft,
-        10,
-      );
+      const marginLeft = parseInt(window.getComputedStyle(content).marginLeft, 10);
+      return Number.isNaN(marginLeft) ? -1 : marginLeft;
     });
 
-    // The content offset at tablet (60px) should be smaller than the desktop offset (200px)
-    expect(contentMarginLeft).toBeGreaterThanOrEqual(0);
-    expect(contentMarginLeft).toBeLessThan(200);
+    const tabletOffset = await readContentOffset();
+    expect(tabletOffset).toBeGreaterThan(0);
+
+    await authenticatedPage.setViewportSize({ width: 1280, height: 800 });
+    const desktopOffset = await readContentOffset();
+
+    // The content offset at tablet should be smaller than the desktop offset
+    expect(desktopOffset).toBeGreaterThan(tabletOffset);
   });
 
-  authTest('admin sidebar is visible at desktop viewport', async ({ authenticatedPage }) => {
+  adminTest('admin sidebar is visible at desktop viewport', async ({ authenticatedPage }) => {
     await authenticatedPage.setViewportSize({ width: 1280, height: 800 });
     await authenticatedPage.goto('/admin', { waitUntil: 'domcontentloaded', timeout: 60000 });
 
-    const sidebar = authenticatedPage.locator('[data-testid="admin-sidebar"]');
-    await authExpect(sidebar).toBeVisible({ timeout: 10000 });
+    const sidebar = authenticatedPage.locator('.admin-v2-sidebar-stack');
+    await expect(sidebar).toBeVisible({ timeout: 10000 });
   });
 
-  authTest('admin mobile toggle appears at mobile viewport', async ({ authenticatedPage }) => {
+  adminTest('admin mobile toggle appears at mobile viewport', async ({ authenticatedPage }) => {
     await authenticatedPage.setViewportSize({ width: 375, height: 667 });
     await authenticatedPage.goto('/admin', { waitUntil: 'domcontentloaded', timeout: 60000 });
 
-    // At mobile (≤ 768px), .admin-sidebar-toggle should be visible
-    const toggle = authenticatedPage.locator('.admin-sidebar-toggle');
-    await authExpect(toggle).toBeVisible({ timeout: 10000 });
+    // At mobile (≤ 768px), the Admin 2.0 menu toggle should be visible
+    const toggle = authenticatedPage.locator('.admin-v2-mobile-menu');
+    await expect(toggle).toBeVisible({ timeout: 10000 });
   });
 });
 

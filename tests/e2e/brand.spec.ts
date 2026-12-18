@@ -68,6 +68,10 @@ test.describe('Public Settings API', () => {
 
 test.describe('Brand Consistency Across Pages', () => {
   test('header displays the site brand on all public pages', async ({ page }) => {
+    // The header renders the brand lockup on mobile widths; at lg+ the brand
+    // moves into the sidebar and the header link is intentionally hidden.
+    await page.setViewportSize({ width: 390, height: 844 });
+
     // First, fetch the expected brand name from the API
     const settingsResponse = await page.request.get(`${API_URL}/api/settings`);
     const settingsBody = await settingsResponse.json();
@@ -81,8 +85,8 @@ test.describe('Brand Consistency Across Pages', () => {
       const header = page.locator('header');
       await expect(header).toBeVisible({ timeout: 10000 });
 
-      // The header should contain a link to home with the brand
-      const brandLink = page.locator('header a[href="/"]');
+      // The header should contain a visible link to home with the brand
+      const brandLink = page.locator('header a[href="/"]').filter({ visible: true });
       await expect(brandLink).toBeVisible({ timeout: 5000 });
 
       // The brand text or logo should be present inside the link
@@ -114,19 +118,21 @@ test.describe('Brand Consistency Across Pages', () => {
     for (const { path, label } of BRAND_PAGES) {
       await page.goto(path, { waitUntil: 'domcontentloaded', timeout: 60000 });
 
-      // Sidebar is <aside> and only visible at lg+ breakpoints
-      const sidebar = page.locator('aside');
-      if (await sidebar.isVisible({ timeout: 3000 }).catch(() => false)) {
-        // Sidebar should contain a brand link
-        const sidebarBrand = sidebar.locator('a[href="/"]');
-        await expect(sidebarBrand).toBeVisible({ timeout: 5000 });
+      // Sidebar is <aside data-testid="content-sidebar"> and only visible at lg+ breakpoints
+      const sidebar = page.locator('aside[data-testid="content-sidebar"]');
+      await expect(sidebar).toBeVisible({ timeout: 10000 });
 
-        // Sidebar should display the site name (truncated text)
-        const sidebarText = sidebar.locator('a[href="/"]');
-        const text = await sidebarBrand.textContent();
-        expect(text).toBeTruthy();
-        expect(text).toContain(expectedName);
-      }
+      // The sidebar has multiple home links (brand + "首页" nav item). Scope
+      // to the brand block so the locator is unambiguous.
+      const sidebarBrand = sidebar
+        .locator('[data-testid="sidebar-brand"] a[href="/"]')
+        .filter({ visible: true });
+      await expect(sidebarBrand).toBeVisible({ timeout: 5000 });
+
+      // Sidebar should display the site name (truncated text)
+      const text = await sidebarBrand.textContent();
+      expect(text).toBeTruthy();
+      expect(text).toContain(expectedName);
     }
   });
 
@@ -163,16 +169,23 @@ test.describe('Brand Consistency Across Pages', () => {
 
 test.describe('Brand Fallback Behavior', () => {
   test('renders gracefully when logo is empty (text fallback)', async ({ page }) => {
+    // The header brand lockup is shown at mobile widths; desktop uses the
+    // sidebar brand instead.
+    await page.setViewportSize({ width: 390, height: 844 });
     await page.goto('/', { waitUntil: 'domcontentloaded', timeout: 60000 });
 
     // Even without a custom logo, the header brand link should render
-    const brandLink = page.locator('header a[href="/"]');
+    const brandLink = page.locator('header a[href="/"]').filter({ visible: true });
     await expect(brandLink).toBeVisible({ timeout: 10000 });
 
     // Should have some content (text or image)
     const brandContent = brandLink.locator('img, span');
     const count = await brandContent.count();
     expect(count).toBeGreaterThan(0);
+
+    // With no logo configured the brand name text fallback should be present
+    const text = (await brandLink.textContent())?.trim();
+    expect(text).toBeTruthy();
   });
 
   test('page does not block rendering due to settings fetch', async ({ page }) => {
