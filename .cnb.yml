@@ -20,12 +20,16 @@
     # root install, so the root dependencies must exist before it runs.
     - name: install frontend dependencies
       script: cd frontend && npm ci
+    - name: lint backend
+      script: npm run lint:backend
+    - name: typecheck backend
+      script: npm run typecheck:backend
     - name: build backend
       script: npm run build:backend
     - name: test backend
       script: npm test -- --runInBand
     - name: test frontend units
-      script: npm run test:frontend-unit
+      script: npm run test:frontend-unit -- --runInBand
     - name: check committed Public V1 OpenAPI contract
       script: npm run openapi:check
     - name: check generated API skill docs match the contract
@@ -37,6 +41,29 @@
     # `#anchor` only shows up as a 404 on the developer site otherwise.
     - name: check runtime API guide links
       script: npm run check:docs-links
+    # Mirrors the GitHub `runtime-docs` job: the developer-doc routes read these
+    # guides from disk at runtime, so a missing file is a 404 even when links pass.
+    - name: verify runtime API guides are present
+      script: |
+        missing=0
+        for guide in \
+          first-party-v1.md \
+          public-client-v1.md \
+          rich-content-schema-v2.md \
+          authentication.md \
+          game-content-v1.md \
+          resources-v1-contract.md \
+          multiplayer-v1.md \
+          multiplayer-guide.md \
+          cloud-saves-v1.md \
+          changelog-v1.md \
+          lifecycle-v1.md; do
+          if [ ! -s "docs/api/$guide" ]; then
+            echo "Missing runtime API guide: docs/api/$guide" >&2
+            missing=1
+          fi
+        done
+        exit "$missing"
     - name: test API skill generator
       script: npm run test:api-skill
 
@@ -256,6 +283,12 @@
         npx typeorm migration:revert -d dist/database/data-source.js
         npx typeorm migration:revert -d dist/database/data-source.js
         npx typeorm migration:run -d dist/database/data-source.js
+    # Mirrors the GitHub Product E2E job: the DATETIME precision regression
+    # needs a real MySQL 8 instance and runs against the isolated E2E database.
+    - name: verify Multiplayer Relay expiry precision and lifecycle on MySQL 8
+      env:
+        RUN_MULTIPLAYER_RELAY_MYSQL: '1'
+      script: npm test -- --runInBand src/modules/multiplayer/multiplayer-relay.mysql.spec.ts
     - name: build frontend
       script: cd frontend && npm run build
     - name: install Java and unzip for the official editor worker

@@ -156,6 +156,7 @@ jobs:
             fi
             sleep 2
           done
+          cat "$RUNNER_TEMP/mindfourm-renderer.log"
           cat "$RUNNER_TEMP/mindfourm-res.log"
           cat "$RUNNER_TEMP/mindfourm-api.log"
           cat "$RUNNER_TEMP/mindfourm-web.log"
