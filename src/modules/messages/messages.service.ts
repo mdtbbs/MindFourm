@@ -61,7 +61,9 @@ export class MessagesService {
       // Checked before the write, not in the client: the block is invisible to the
       // sender, so hiding the compose box would still leave this endpoint reachable.
       await this.userBlocksService.assertNotBlocked(senderId, dto.recipient_id);
-      if (!await this.socialPolicy.canPerform(senderId, dto.recipient_id, 'allow_messages')) {
+      // Directional on purpose: the recipient's block was refused above, while the
+      // sender's own block of the recipient does not prevent them from writing.
+      if (!await this.socialPolicy.canMessage(senderId, dto.recipient_id)) {
         throw new ForbiddenException('对方的私信隐私设置不允许你发送消息');
       }
 

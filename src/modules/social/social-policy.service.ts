@@ -83,12 +83,17 @@ export class SocialPolicyService {
     return new Map(existing.map((item) => [item.user_id, item]));
   }
 
-  async isVisible(viewerId: number, targetId: number, visibility: SocialVisibility): Promise<boolean> {
+  private async visibilityAllows(viewerId: number, targetId: number, visibility: SocialVisibility): Promise<boolean> {
     if (viewerId === targetId) return true;
-    if (await this.isBlockedEither(viewerId, targetId)) return false;
     if (visibility === 'everyone') return true;
     if (visibility === 'nobody') return false;
     return this.areFriends(viewerId, targetId);
+  }
+
+  async isVisible(viewerId: number, targetId: number, visibility: SocialVisibility): Promise<boolean> {
+    if (viewerId === targetId) return true;
+    if (await this.isBlockedEither(viewerId, targetId)) return false;
+    return this.visibilityAllows(viewerId, targetId, visibility);
   }
 
   async canSee(viewerId: number, targetId: number, key: 'presence_visibility' | 'activity_visibility'): Promise<boolean> {
@@ -128,6 +133,24 @@ export class SocialPolicyService {
   async canPerform(viewerId: number, targetId: number, key: 'allow_join' | 'allow_join_request' | 'allow_invites' | 'allow_messages'): Promise<boolean> {
     const [settings, blocked] = await Promise.all([this.settingsFor(targetId), this.isBlockedEither(viewerId, targetId)]);
     return !blocked && this.isVisible(viewerId, targetId, settings[key]);
+  }
+
+  /**
+   * Whether `senderId` may start a direct conversation with `recipientId`.
+   *
+   * Unlike join/invite policies, message blocks are directional: a recipient who
+   * blocked the sender is refused, but the blocker's own block must not stop them
+   * from writing. The blocked direction is also enforced in MessagesService via
+   * UserBlocksService.assertNotBlocked; both checks agree on direction.
+   */
+  async canMessage(senderId: number, recipientId: number): Promise<boolean> {
+    if (senderId === recipientId) return true;
+    const [settings, blockedByRecipient] = await Promise.all([
+      this.settingsFor(recipientId),
+      this.blocks.exists({ where: { blocker_id: recipientId, blocked_id: senderId } }),
+    ]);
+    if (blockedByRecipient) return false;
+    return this.visibilityAllows(senderId, recipientId, settings.allow_messages);
   }
 
   async canPerformMany(viewerId: number, targetIds: number[], key: 'allow_join' | 'allow_join_request' | 'allow_invites' | 'allow_messages'): Promise<Map<number, boolean>> {

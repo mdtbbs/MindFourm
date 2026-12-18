@@ -383,6 +383,7 @@ authTest.describe('Friends, Multiplayer, and Cloud Saves product API flows', () 
     const restoreCloudSaves = await temporarilyEnableSettings(request, adminHeaders, 'cloud-saves', ['cloud_saves_enabled']);
     let slotId: string | null = null;
     let uploadId: string | null = null;
+    let uploadCommitted = false;
 
     try {
       const quota = asRecord(responseData(await readJson(await request.get(`${API_URL}/api/v1/game-saves/quota`, {
@@ -433,6 +434,15 @@ authTest.describe('Friends, Multiplayer, and Cloud Saves product API flows', () 
       expect(snapshot.revision).toBe(1);
       expect(snapshot.sha256).toBe(sha256);
       expect(snapshot.size).toBe(file.length);
+      uploadCommitted = true;
+
+      // A committed session is lifecycle history and can no longer be cancelled.
+      const cancelCommitted = await request.delete(`${API_URL}/api/v1/game-saves/uploads/${encodeURIComponent(uploadId)}`, {
+        headers: userHeaders,
+      });
+      expect(cancelCommitted.status(), 'cancelling a committed upload must conflict').toBe(409);
+      const cancelBody = (await cancelCommitted.json()) as { error?: { code?: string } };
+      expect(cancelBody.error?.code).toBe('SAVE_UPLOAD_ALREADY_COMMITTED');
 
       const fetchedSlot = asRecord(responseData(await readJson(await request.get(`${API_URL}/api/v1/game-saves/${encodeURIComponent(slotId)}`, {
         headers: userHeaders,
@@ -458,7 +468,7 @@ authTest.describe('Friends, Multiplayer, and Cloud Saves product API flows', () 
       expect(Buffer.from(await download.body())).toEqual(file);
     } finally {
       try {
-        if (uploadId) {
+        if (uploadId && !uploadCommitted) {
           await cleanupResponse(await request.delete(`${API_URL}/api/v1/game-saves/uploads/${encodeURIComponent(uploadId)}`, {
             headers: userHeaders,
           }), 'cancel Cloud Save upload', true);
