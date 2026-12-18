@@ -116,6 +116,9 @@ const server = http.createServer(async (req, res) => {
       const parsedOrigin = new URL(origin);
       if (['localhost', '127.0.0.1', '[::1]'].includes(parsedOrigin.hostname)) {
         res.setHeader('Access-Control-Allow-Origin', origin);
+        // The editor fetches resource files with credentials so signed-in downloads
+        // survive the API redirect to RES; keep the test stub's CORS compatible.
+        res.setHeader('Access-Control-Allow-Credentials', 'true');
         res.setHeader('Vary', 'Origin');
         res.setHeader('Access-Control-Allow-Methods', 'GET, PUT, OPTIONS');
         res.setHeader('Access-Control-Allow-Headers', 'Authorization, Content-Type');

@@ -125,12 +125,19 @@ jobs:
           curl --fail --location --retry 3 https://github.com/Anuken/Mindustry/releases/download/v160.5/Mindustry.jar --output tools/mindustry-renderer/build/deps/Mindustry-v160.5.jar
           bash tools/mindustry-renderer/test-renderer.sh
 
+      - name: Install Chromium
+        run: npx playwright install --with-deps chromium
+
+      # Fixture-backed editor/preview parity suites live in their own Playwright
+      # config and dev server (4502/4600); the product config ignores these files.
+      # Run them before the production frontend build so `next dev` only touches
+      # the development .next directory that `npm run build` recreates next.
+      - name: Run presentation browser suite
+        run: npm run test:e2e:presentation
+
       - name: Build frontend
         working-directory: frontend
         run: npm run build
-
-      - name: Install Chromium
-        run: npx playwright install --with-deps chromium
 
       - name: Start ResourceStorage, API and web app
         shell: bash
