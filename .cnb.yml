@@ -289,6 +289,14 @@
       env:
         RUN_MULTIPLAYER_RELAY_MYSQL: '1'
       script: npm test -- --runInBand src/modules/multiplayer/multiplayer-relay.mysql.spec.ts
+    - name: install Chromium
+      script: npx playwright install --with-deps chromium
+    # Mirrors the GitHub presentation suite. It runs against the fixture API and its
+    # own Next dev server (4502/4600) before the production frontend build, so the
+    # dev output in .next is replaced by `npm run build` afterwards. The default
+    # product Playwright config ignores these fixture-dependent specs.
+    - name: run browser presentation suite
+      script: npm run test:e2e:presentation
     - name: build frontend
       script: cd frontend && npm run build
     - name: install Java and unzip for the official editor worker
@@ -299,8 +307,6 @@
         curl --fail --location --retry 3 https://github.com/Anuken/Mindustry/releases/download/v160.5/server-release.jar --output tools/mindustry-renderer/build/deps/server-release-v160.5.jar
         curl --fail --location --retry 3 https://github.com/Anuken/Mindustry/releases/download/v160.5/Mindustry.jar --output tools/mindustry-renderer/build/deps/Mindustry-v160.5.jar
         bash tools/mindustry-renderer/test-renderer.sh
-    - name: install Chromium
-      script: npx playwright install --with-deps chromium
     - name: start ResourceStorage, API and web app
       script: |
         mkdir -p "$CLOUD_SAVES_STORAGE_PATH"

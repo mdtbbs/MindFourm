@@ -10,6 +10,13 @@ process.env.PLAYWRIGHT_AUTH_URL = authURL;
 
 export default defineConfig({
   testDir: './tests/e2e',
+  // These two suites depend on the fixture API in playwright.presentation.config.ts
+  // (port 4600 and the isolated Next dev server on 4502), so they only run through
+  // `npm run test:e2e:presentation` and must not be picked up by the product suites.
+  testIgnore: [
+    '**/rich-content.presentation.spec.ts',
+    '**/html-block-stopgap.spec.ts',
+  ],
   fullyParallel: true,
   forbidOnly: !!process.env.CI,
   retries: process.env.CI ? 2 : 0,
