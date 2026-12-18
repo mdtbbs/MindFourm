@@ -60,7 +60,7 @@ export default function HomeResourceGrid({ resources }: { resources: CompactReso
                 </p>
               </div>
               <div className="mt-3 flex items-center justify-between gap-2 border-t border-[var(--border-light)] pt-2.5 font-mono text-[11px] text-[var(--text-muted)]">
-                <span className="truncate">by {resource.author_name || resource.username || '匿名作者'}</span>
+                <span className="truncate">作者：{resource.author_name || resource.username || '匿名作者'}</span>
                 {resource.version && (
                   <span className="shrink-0 border border-[var(--border)] bg-[var(--bg-elevated)] px-1.5 py-0.5 text-[10px] text-[var(--text-secondary)]">
                     v{resource.version}

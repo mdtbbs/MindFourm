@@ -102,7 +102,7 @@ export default async function HomePage() {
           {home.resources.state === 'unavailable'
             ? <p className="border border-dashed border-[var(--border)] px-4 py-5 text-sm text-[var(--text-muted)]">{t('home.unavailable')} <Link href="/resources" className="ml-2 text-[var(--primary-text)] hover:underline">{t('home.reload')}</Link></p>
             : home.resources.items.length
-              ? <div className="divide-y divide-[var(--border)] border-y border-[var(--border)]">{home.resources.items.map((resource) => <CompactResourceCard key={resource.id} resource={resource} />)}</div>
+              ? <div className="divide-y divide-[var(--border)] border-y border-[var(--border)]">{home.resources.items.map((resource) => <CompactResourceCard key={resource.id} resource={resource} locale={locale} />)}</div>
               : <p className="border-y border-[var(--border)] py-5 text-sm text-[var(--text-muted)]">{t('home.noResources')}</p>}
         </section>
         <section>

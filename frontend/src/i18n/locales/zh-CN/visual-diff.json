@@ -26,7 +26,7 @@
       "before": "更改前",
       "after": "更改后",
       "empty": "未记录该处理器的逻辑源码变更。",
-      "truncated": "逻辑差异已截断，仅显示最初的变更。"
+      "truncated": "逻辑差异已截断，仅显示最前面的变更。"
     },
     "metadataOnly": {
       "title": "仅元数据对比",
@@ -56,7 +56,7 @@
       "toPane": "更改后版本",
       "previewMissing": "该版本没有可用预览。",
       "openLogicAt": "显示坐标 {x}, {y} 处的逻辑变更",
-      "blocksTruncated": "方块列表已截断，仅显示最初的变更。",
+      "blocksTruncated": "方块列表已截断，仅显示最前面的变更。",
       "materialTitle": "材料",
       "materialItem": "物品",
       "materialBefore": "更改前",
@@ -101,7 +101,7 @@
       "canvas": {
         "modeLegend": "显示模式",
         "modeSwipe": "卷帘",
-        "modeHeatmap": "差异热力",
+        "modeHeatmap": "差异热力图",
         "modeSplit": "左右分屏",
         "swipeLabel": "卷帘位置",
         "swipeSlider": "卷帘分隔位置",
@@ -129,10 +129,10 @@
         "metadataOnly": "本次对比仅包含元数据，因此无法提供分区地块。",
         "unavailable": "该版本组合没有可用的分区明细。",
         "computing": "分区明细仍在计算中，请稍后重试。",
-        "truncated": "分区行程已截断。",
-        "floorRuns": "地板行程",
-        "overlayRuns": "覆盖物行程",
-        "noRuns": "无行程"
+        "truncated": "分区连续段已截断。",
+        "floorRuns": "地板连续段",
+        "overlayRuns": "覆盖物连续段",
+        "noRuns": "无连续段"
       },
       "rules": {
         "addedTitle": "新增规则",
@@ -231,8 +231,8 @@
     "findingsTitle": "检测项",
     "findingLine": "第 {line} 行",
     "findingsMore": "另有 {count} 条检测项",
-    "sourceTitle": "源码摘要",
-    "sourceEmpty": "没有可用的源码摘要。",
+    "sourceTitle": "源码节选",
+    "sourceEmpty": "没有可用的源码节选。",
     "authorUnknown": "未知作者",
     "versionLabel": "版本",
     "positionLabel": "坐标",

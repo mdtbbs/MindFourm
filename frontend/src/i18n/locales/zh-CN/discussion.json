@@ -2,7 +2,7 @@
   "postDetail": {
     "originalPoster": "楼主",
     "published": "发布于",
-    "views": "{count} 浏览",
+    "views": "{count} 次浏览",
     "edited": "已编辑",
     "locked": "已锁定",
     "pending": "待审核",
@@ -27,11 +27,11 @@
     "approveFailed": "审核通过失败",
     "rejected": "帖子已驳回",
     "rejectFailed": "驳回失败",
-    "rejectReason": "拒绝原因",
-    "rejectReasonOptional": "请填写拒绝此帖子的原因（可选）",
+    "rejectReason": "驳回原因",
+    "rejectReasonOptional": "可填写驳回此帖子的原因（可选）",
     "rejectPlaceholder": "例如：内容不符合社区规范…",
     "cancel": "取消",
-    "confirmReject": "确认拒绝",
+    "confirmReject": "确认驳回",
     "resourceHeader": "关联资源",
     "resourceVersion": "版本 {version}",
     "resourceBy": "作者：{author}",
@@ -43,7 +43,7 @@
   "replySection": {
     "aria": "回复",
     "title": "回复 ({count})",
-    "empty": "暂无回复，快来抢沙发吧",
+    "empty": "暂无回复，来发表第一条回复吧。",
     "expandChildren": "展开子回复（{count}）",
     "loadFailed": "子回复加载失败，请重试。"
   },
@@ -81,20 +81,20 @@
     "add": "收藏",
     "remove": "取消收藏",
     "saved": "已收藏",
-    "saveFailed": "操作失败"
+    "saveFailed": "收藏操作失败"
   },
   "reaction": {
-    "add": "添加表情反应",
-    "choose": "选择表情",
-    "signIn": "请登录后添加表情反应",
-    "cancel": "取消这个反应",
-    "react": "也用这个表情反应",
-    "countLabel": "个反应",
+    "add": "添加表情回应",
+    "choose": "选择表情回应",
+    "signIn": "请登录后添加表情回应",
+    "cancel": "移除此回应",
+    "react": "用这个表情回应",
+    "countLabel": "个回应",
     "operationFailed": "操作失败，请稍后重试"
   },
   "report": {
     "trigger": "举报",
-    "submitted": "举报已提交，管理员会尽快处理",
+    "submitted": "举报已提交，版主会尽快处理",
     "submitFailed": "提交失败，请稍后重试",
     "title": "举报内容",
     "close": "关闭",

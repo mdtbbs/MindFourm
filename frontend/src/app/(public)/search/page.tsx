@@ -232,7 +232,7 @@ export default async function SearchPage({
               </h2>
               <div className="overflow-hidden border border-[var(--border)] bg-[var(--bg-card)]">
                 {groups.resources.map((resource) => (
-                  <CompactResourceCard key={resource.id} resource={resource} highlightTerm={displayQuery} />
+                  <CompactResourceCard key={resource.id} resource={resource} highlightTerm={displayQuery} locale={locale} />
                 ))}
               </div>
             </div>

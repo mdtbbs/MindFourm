@@ -63,7 +63,7 @@
     "backHome": "返回论坛首页",
     "lastUpdated": "最后更新：{date}",
     "revisionHistory": "更新记录",
-    "related": "相关推荐",
+    "related": "相关公告",
     "backToNotices": "返回公告中心",
     "type": {
       "system": "社区",
@@ -75,10 +75,10 @@
   },
   "categoriesPage": {
     "title": "分类",
-    "description": "浏览所有论坛板块",
-    "header": "所有板块",
+    "description": "浏览所有论坛版块",
+    "header": "所有版块",
     "browseDescription": "按社区、创作、游戏和站务浏览讨论。",
-    "empty": "暂无板块",
+    "empty": "暂无版块",
     "postCount": "{count} 个主题",
     "groups": {
       "community": "社区",
@@ -130,11 +130,11 @@
     "empty": "该标签下暂无讨论。"
   },
   "categoryPage": {
-    "description": "“{category}”板块下的讨论",
+    "description": "“{category}”版块下的讨论",
     "pageTitle": "{category} · 第 {page} 页",
-    "categoryDescription": "浏览这个板块中的全部主题。",
+    "categoryDescription": "浏览这个版块中的全部主题。",
     "emptyTitle": "这里还没有主题",
-    "emptyDescription": "有什么想讨论的吗？成为第一个发布内容的人。",
+    "emptyDescription": "有什么想讨论的吗？来发布第一个主题吧。",
     "createPost": "发布主题"
   },
   "threadsPage": {

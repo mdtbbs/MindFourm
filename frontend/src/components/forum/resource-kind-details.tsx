@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { Blocks, Package } from 'lucide-react';
 import type { Resource } from '@/types';
 import { resourceApi } from '@/lib/api/client';
-import { resourceCardFacts, resourceFileSummary } from '@/lib/resources/presentation';
+import { renderResourceFactValue, resourceCardFacts, resourceFileSummary } from '@/lib/resources/presentation';
 import { useI18n } from '@/i18n/provider';
 import PackManifestPanel from './resources/detail/pack-manifest-panel';
 import { normalizeMapWaves, summarizeMapTileResources } from '@/lib/resources/map-analysis';
@@ -41,14 +41,7 @@ function ContentIcon({ entry, kind }: { entry?: ContentEntry; kind: 'item' | 'bl
 function FactGrid({ resource, t }: { resource: Resource; t: (key: string, values?: Record<string, string | number>) => string }) {
   const facts = resourceCardFacts(resource);
   if (!facts.length) return <p className="text-sm text-[var(--text-muted)]">{t('resourceKindDetails.noFacts')}</p>;
-  return <dl className="grid grid-cols-2 gap-x-6 gap-y-4 sm:grid-cols-4">{facts.map((fact) => <div key={fact.label}><dt className="text-xs text-[var(--text-muted)]">{t(fact.label)}</dt><dd className="mt-1 break-words font-semibold text-[var(--text)]">{renderFactValue(t, fact)}</dd></div>)}</dl>;
-}
-
-/** Some facts carry a composed unit; the label decides how it is rendered. */
-function renderFactValue(t: (key: string, values?: Record<string, string | number>) => string, fact: { label: string; value: string }): string {
-  if (fact.label === 'editor.coresUnit') return t(fact.label, { count: fact.value });
-  if (fact.label === 'editor.netPowerUnit') return t(fact.label, { value: fact.value });
-  return fact.value;
+  return <dl className="grid grid-cols-2 gap-x-6 gap-y-4 sm:grid-cols-4">{facts.map((fact) => <div key={fact.label}><dt className="text-xs text-[var(--text-muted)]">{t(fact.label)}</dt><dd className="mt-1 break-words font-semibold text-[var(--text)]">{renderResourceFactValue(t, fact)}</dd></div>)}</dl>;
 }
 
 export default function ResourceKindDetails({ resource, selectedVersionPublicId }: { resource: Resource; selectedVersionPublicId?: string }) {
