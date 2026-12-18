@@ -173,43 +173,57 @@ public final class EditorSafetyRegression {
         Block coreBlock = Vars.content.block("core-shard");
         Block spawnBlock = Vars.content.block("spawn");
         Block buildingBlock = Vars.content.block("router");
+        Block rotatableBlock = Vars.content.block("duo");
         require(coreBlock != null && spawnBlock != null && buildingBlock != null, "object fixture content must be registered vanilla blocks");
+        require(rotatableBlock != null && rotatableBlock.rotate && rotatableBlock.newBuilding() != null,
+            "the map rotation fixture must be a rotatable vanilla building");
         java.util.HashSet<Long> reserved = new java.util.HashSet<>();
         Point2 coreAt = findEmptyFootprint(coreBlock, reserved, sourceMap.width, sourceMap.height);
         Point2 spawnAt = findEmptyFootprint(spawnBlock, reserved, sourceMap.width, sourceMap.height);
         Point2 buildingAt = findEmptyFootprint(buildingBlock, reserved, sourceMap.width, sourceMap.height);
+        Point2 rotatableAt = findEmptyFootprint(rotatableBlock, reserved, sourceMap.width, sourceMap.height);
         Point2 coreTo = findEmptyFootprint(coreBlock, reserved, sourceMap.width, sourceMap.height);
         Point2 spawnTo = findEmptyFootprint(spawnBlock, reserved, sourceMap.width, sourceMap.height);
         Point2 buildingTo = findEmptyFootprint(buildingBlock, reserved, sourceMap.width, sourceMap.height);
+        Point2 rotatableTo = findEmptyFootprint(rotatableBlock, reserved, sourceMap.width, sourceMap.height);
 
         Path added = root.resolve("official-map-objects-added.msav");
         MapRenderer.transformMapBytes(source, added, List.of(), new arc.util.serialization.JsonReader().parse("{}"), List.of(), List.of(
             add("core", coreAt, "core-shard", "sharded"),
             add("spawn", spawnAt, "spawn", ""),
-            add("building", buildingAt, "router", "sharded")
+            add("building", buildingAt, "router", "sharded"),
+            add("building", rotatableAt, "duo", "sharded")
         ));
         JsonValue afterAdd = readOfficialMap(added);
         require(hasObject(afterAdd.get("cores"), coreAt.x, coreAt.y, "core-shard"), "an added core must round-trip through official MapIO");
         require(hasObject(afterAdd.get("tile_layers").get("enemy_spawns"), spawnAt.x, spawnAt.y, "spawn"), "an added spawn must round-trip through official MapIO");
         require(hasObject(afterAdd.get("tile_layers").get("buildings"), buildingAt.x, buildingAt.y, "router"), "an added building must round-trip through official MapIO");
+        require(hasObject(afterAdd.get("tile_layers").get("buildings"), rotatableAt.x, rotatableAt.y, "duo"), "an added rotatable building must round-trip through official MapIO");
 
         Path moved = root.resolve("official-map-objects-moved.msav");
         MapRenderer.transformMapBytes(added, moved, List.of(), new arc.util.serialization.JsonReader().parse("{}"), List.of(), List.of(
             new MapRenderer.MapObjectOperation("move", "core", -1, -1, coreAt.x, coreAt.y, coreTo.x, coreTo.y, "", "", 0),
             new MapRenderer.MapObjectOperation("move", "spawn", -1, -1, spawnAt.x, spawnAt.y, spawnTo.x, spawnTo.y, "", "", 0),
             new MapRenderer.MapObjectOperation("move", "building", -1, -1, buildingAt.x, buildingAt.y, buildingTo.x, buildingTo.y, "", "", 0),
+            new MapRenderer.MapObjectOperation("move", "building", -1, -1, rotatableAt.x, rotatableAt.y, rotatableTo.x, rotatableTo.y, "", "", 0),
             new MapRenderer.MapObjectOperation("team", "core", coreAt.x, coreAt.y, -1, -1, -1, -1, "", "crux", 0),
             new MapRenderer.MapObjectOperation("team", "building", buildingAt.x, buildingAt.y, -1, -1, -1, -1, "", "crux", 0),
-            new MapRenderer.MapObjectOperation("rotate", "building", buildingAt.x, buildingAt.y, -1, -1, -1, -1, "", "", 3)
+            new MapRenderer.MapObjectOperation("team", "building", rotatableAt.x, rotatableAt.y, -1, -1, -1, -1, "", "crux", 0),
+            new MapRenderer.MapObjectOperation("rotate", "building", rotatableAt.x, rotatableAt.y, -1, -1, -1, -1, "", "", 3)
         ));
         JsonValue afterMove = readOfficialMap(moved);
         require(hasObject(afterMove.get("cores"), coreTo.x, coreTo.y, "core-shard"), "a moved core must preserve its block and official coordinates");
         require(!hasObject(afterMove.get("cores"), coreAt.x, coreAt.y, "core-shard"), "a moved core must not leave an old footprint");
         require(hasObject(afterMove.get("tile_layers").get("enemy_spawns"), spawnTo.x, spawnTo.y, "spawn"), "a moved spawn must round-trip through official MapIO");
         require(hasObject(afterMove.get("tile_layers").get("buildings"), buildingTo.x, buildingTo.y, "router"), "a moved building must round-trip through official MapIO");
+        require(hasObject(afterMove.get("tile_layers").get("buildings"), rotatableTo.x, rotatableTo.y, "duo"), "a moved rotatable building must round-trip through official MapIO");
+        require(!hasObject(afterMove.get("tile_layers").get("buildings"), rotatableAt.x, rotatableAt.y, "duo"), "a moved rotatable building must not leave an old footprint");
         require("crux".equals(findTeam(afterMove.get("cores"), coreTo.x, coreTo.y)), "core team edits must round-trip through official MapIO");
-        require(Vars.world.tile(buildingTo.x, buildingTo.y).build.rotation == 3, "rotation must survive move and team changes through the official writer and reader");
+        require(Vars.world.tile(buildingTo.x, buildingTo.y).build.rotation == 0, "a non-rotatable building must keep its neutral rotation through move and team changes");
+        require(Vars.world.tile(rotatableTo.x, rotatableTo.y).build.rotation == 3, "rotation must survive move and team changes through the official writer and reader");
+        require(findRotation(afterMove.get("tile_layers").get("buildings"), rotatableTo.x, rotatableTo.y) == 3, "moved rotation metadata must report the new orientation");
         require("crux".equals(findTeam(afterMove.get("tile_layers").get("buildings"), buildingTo.x, buildingTo.y)), "building team edits must round-trip through official MapIO");
+        require("crux".equals(findTeam(afterMove.get("tile_layers").get("buildings"), rotatableTo.x, rotatableTo.y)), "moved rotatable building team edits must round-trip through official MapIO");
 
         expectMapInvalid(() -> MapRenderer.transformMapBytes(moved, root.resolve("invalid-map-object.msav"), List.of(),
             new arc.util.serialization.JsonReader().parse("{}"), List.of(), List.of(add("core", new Point2(0, 0), "core-shard", "sharded"))),
@@ -229,16 +243,16 @@ public final class EditorSafetyRegression {
         MapRenderer.transformMapBytes(moved, deleted, List.of(), new arc.util.serialization.JsonReader().parse("{}"), List.of(), List.of(
             new MapRenderer.MapObjectOperation("delete", "core", coreTo.x, coreTo.y, -1, -1, -1, -1, "", "", 0),
             new MapRenderer.MapObjectOperation("delete", "spawn", spawnTo.x, spawnTo.y, -1, -1, -1, -1, "", "", 0),
-            new MapRenderer.MapObjectOperation("delete", "building", buildingTo.x, buildingTo.y, -1, -1, -1, -1, "", "", 0)
+            new MapRenderer.MapObjectOperation("delete", "building", buildingTo.x, buildingTo.y, -1, -1, -1, -1, "", "", 0),
+            new MapRenderer.MapObjectOperation("delete", "building", rotatableTo.x, rotatableTo.y, -1, -1, -1, -1, "", "", 0)
         ));
         JsonValue afterDelete = readOfficialMap(deleted);
         require(!hasObject(afterDelete.get("cores"), coreTo.x, coreTo.y, "core-shard"), "a deleted core must be absent after official reread");
         require(!hasObject(afterDelete.get("tile_layers").get("enemy_spawns"), spawnTo.x, spawnTo.y, "spawn"), "a deleted spawn must be absent after official reread");
         require(!hasObject(afterDelete.get("tile_layers").get("buildings"), buildingTo.x, buildingTo.y, "router"), "a deleted building must be absent after official reread");
+        require(!hasObject(afterDelete.get("tile_layers").get("buildings"), rotatableTo.x, rotatableTo.y, "duo"), "a deleted rotatable building must be absent after official reread");
 
-        Block duo = Vars.content.block("duo");
-        require(duo != null && duo.rotate && duo.newBuilding() != null, "the map rotation fixture must be a rotatable vanilla building");
-        Point2 rotationAt = findEmptyFootprint(duo, reserved, sourceMap.width, sourceMap.height);
+        Point2 rotationAt = findEmptyFootprint(rotatableBlock, reserved, sourceMap.width, sourceMap.height);
         Path rotationSource = root.resolve("official-map-rotation-source.msav");
         MapRenderer.transformMapBytes(moved, rotationSource, List.of(), new arc.util.serialization.JsonReader().parse("{}"), List.of(), List.of(
             add("building", rotationAt, "duo", "sharded")
