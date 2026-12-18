@@ -49,6 +49,34 @@ const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3
 /** Upper bound on dependency rows loaded for a resolution graph. */
 const DEPENDENCY_READ_LIMIT = 5000;
 
+const PUBLIC_JSON_HASH_KEY = /(?:^|_)sha256$/i;
+const PUBLIC_JSON_GAME_VERSION_KEY = /^game_version(?:_(?:min|max|before|after))?$/i;
+
+/**
+ * Diff payloads describe public changes, not the raw version snapshots that
+ * produced them. These top-level fields are the only ones the change summary
+ * and the workbench consume; everything else (raw manifest, dependency list,
+ * file hashes, compatibility/analysis blobs, unknown private fields) stays
+ * inside the server-side diff row.
+ */
+const PUBLIC_DIFF_TOP_LEVEL_FIELDS = new Set([
+  'schema_version', 'kind', 'mode', 'offset', 'parser_version',
+  'content', 'summary', 'files',
+  'metadata', 'blocks', 'materials', 'resources', 'cores', 'spawns', 'waves',
+  'production', 'power_net_delta', 'logic_processor_count', 'estimated',
+]);
+
+/** Metadata diff entries the summary can render; other fields are dropped. */
+const PUBLIC_DIFF_METADATA_FIELDS = new Set([
+  'width', 'height', 'block_count', 'game_mode', 'planet', 'player_count', 'playtime_seconds', 'rules_json',
+]);
+
+/** Keys that must never leave a diff payload even when nested in an allowed field. */
+const PUBLIC_DIFF_PRIVATE_KEYS = new Set([
+  'manifest', 'dependencies', 'compatibility', 'analysis', 'rules_json',
+  'content_hash', 'structure_hash', 'normalized_structure_hash', 'min_supported_build',
+]);
+
 @Injectable()
 export class ResourcesV2Service {
   private readonly legacyEditorMetadata = new Map<string, { expires: number; metadata: Record<string, unknown> }>();
@@ -103,9 +131,59 @@ export class ResourcesV2Service {
     return Array.isArray(parsed) ? parsed : [];
   }
 
-  private safePublicJson<T>(value: unknown, fallback: T): T {
-    const sanitize = (input: unknown): unknown => {
-      if (Array.isArray(input)) return input.map(sanitize);
+  /**
+   * Recognise a stored version-diff payload without trusting its key names:
+   * normal public metadata also contains `compatibility`, `dependencies` inside
+   * `mod`, or renderer `structure_hash` fields. Only diff-shaped structures
+   * (content change rows, file hash rows, manifest change rows, game_version
+   * range, metadata change rows or summary counters) enter the diff projection.
+   */
+  private looksLikePublicDiff(value: unknown): boolean {
+    if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
+    const record = value as Record<string, unknown>;
+    const list = (key: string): Record<string, unknown>[] => Array.isArray(record[key])
+      ? (record[key] as unknown[]).filter((item): item is Record<string, unknown> => Boolean(item) && typeof item === 'object' && !Array.isArray(item))
+      : [];
+    if ('power_net_delta' in record || 'logic_processor_count' in record || 'fallback_reason' in record) return true;
+    if (list('content').some(item => 'status' in item && 'content_type' in item)) return true;
+    if (list('files').some(item => 'before_sha256' in item || 'after_sha256' in item)) return true;
+    if (list('manifest').some(item => 'field' in item && ('before' in item || 'after' in item))) return true;
+    if (list('metadata').some(item => 'field' in item && ('before' in item || 'after' in item))) return true;
+    if (list('dependencies').some(item => 'status' in item && ('mod_id' in item || 'before' in item || 'after' in item))) return true;
+    const gameVersion = record.game_version;
+    if (gameVersion && typeof gameVersion === 'object' && !Array.isArray(gameVersion)
+      && ['before_min', 'before_max', 'after_min', 'after_max'].some(key => key in gameVersion)) return true;
+    const summary = record.summary;
+    if (summary && typeof summary === 'object' && !Array.isArray(summary)
+      && ['added_content', 'changed_content', 'changed_manifest_fields'].some(key => key in summary)) return true;
+    return false;
+  }
+
+  private looksLikeDiffDependencies(value: unknown): boolean {
+    return Array.isArray(value) && value.some((item) => {
+      if (!item || typeof item !== 'object' || Array.isArray(item)) return false;
+      const row = item as Record<string, unknown>;
+      return ['added', 'removed', 'changed'].includes(String(row.status || ''))
+        && ('mod_id' in row || 'before' in row || 'after' in row || 'name' in row);
+    });
+  }
+
+  private publicDiffMetadataEntry(entry: unknown): Record<string, unknown> | null {
+    if (!entry || typeof entry !== 'object' || Array.isArray(entry)) return null;
+    const row = entry as Record<string, unknown>;
+    const field = typeof row.field === 'string' ? row.field : '';
+    if (!field || !PUBLIC_DIFF_METADATA_FIELDS.has(field)) return null;
+    // The summary only needs to know that map rules changed; the raw rule blob
+    // body is never part of the public diff projection (issue #64 S-Low).
+    if (field === 'rules_json') return { field };
+    return row;
+  }
+
+  private safePublicJson<T>(value: unknown, fallback: T, options: { diff?: boolean } = {}): T {
+    const parsed = this.parseJson<unknown>(value, fallback);
+    const diffProjection = options.diff ?? this.looksLikePublicDiff(parsed);
+    const sanitize = (input: unknown, topLevel = false): unknown => {
+      if (Array.isArray(input)) return input.map((item) => sanitize(item));
       if (!input || typeof input !== 'object') return input;
       const output: Record<string, unknown> = {};
       for (const [key, nested] of Object.entries(input as Record<string, unknown>)) {
@@ -115,11 +193,27 @@ export class ResourcesV2Service {
         if (idField && numericId) continue;
         if (/(?:storage|preview|icon|asset|download)_key$/i.test(key)) continue;
         if (/^(?:file_path|absolute_path|local_path|storage_path)$/i.test(key)) continue;
+        if (PUBLIC_JSON_HASH_KEY.test(key)) continue;
+        if (PUBLIC_JSON_GAME_VERSION_KEY.test(key)) continue;
+        if (key === 'manifest') continue;
+        if (diffProjection) {
+          if (topLevel && !PUBLIC_DIFF_TOP_LEVEL_FIELDS.has(key)) continue;
+          if (PUBLIC_DIFF_PRIVATE_KEYS.has(key)) continue;
+          if (key === 'metadata' && Array.isArray(nested)) {
+            output[key] = nested
+              .map((entry) => this.publicDiffMetadataEntry(entry))
+              .filter((entry): entry is Record<string, unknown> => entry !== null)
+              .map((entry) => sanitize(entry));
+            continue;
+          }
+        } else if (key === 'dependencies' && this.looksLikeDiffDependencies(nested)) {
+          continue;
+        }
         output[key] = sanitize(nested);
       }
       return output;
     };
-    return sanitize(this.parseJson<unknown>(value, fallback)) as T;
+    return sanitize(parsed, true) as T;
   }
 
   private numberValue(value: unknown, fallback = 0): number {
@@ -1627,7 +1721,7 @@ export class ResourcesV2Service {
     return {
       from_version_public_id: String(fromVersion.public_id), to_version_public_id: String(toVersion.public_id),
       status: String(row?.status || 'unavailable'), parser_version: row?.parser_version || null,
-      diff: row ? this.safePublicJson(this.objectValue(row.diff_json), null) : null,
+      diff: row ? this.safePublicJson(this.objectValue(row.diff_json), null, { diff: true }) : null,
     };
   }
 }

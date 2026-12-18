@@ -38,6 +38,7 @@ const { JSDOM } = require('jsdom') as {
 const RESOURCE_PUBLIC_ID = '11111111-1111-4111-8111-111111111111';
 const OLD_VERSION = '22222222-2222-4222-8222-222222222222';
 const NEW_VERSION = '33333333-3333-4333-8333-333333333333';
+const PENDING_VERSION = '44444444-4444-4444-8444-444444444444';
 const GLOBALS = ['window', 'document', 'navigator', 'HTMLElement', 'Node', 'Event', 'MouseEvent', 'IS_REACT_ACT_ENVIRONMENT'];
 
 let dom: TestDom;
@@ -75,14 +76,17 @@ function resource(overrides: Partial<Resource> = {}): Resource {
     created_at: '2026-10-01T00:00:00.000Z',
     updated_at: '2026-10-01T00:00:00.000Z',
     versions: [
-      { id: 2, public_id: NEW_VERSION, resource_id: 7, version: '1.1.0', file_path: null, file_name: 'a.jar', file_size: 10, mime_type: null, content: null, content_html: null, created_at: '2026-10-02T00:00:00.000Z' },
-      { id: 1, public_id: OLD_VERSION, resource_id: 7, version: '1.0.0', file_path: null, file_name: 'a.jar', file_size: 9, mime_type: null, content: null, content_html: null, created_at: '2026-10-01T00:00:00.000Z' },
+      { id: 2, public_id: NEW_VERSION, resource_id: 7, version: '1.1.0', status: 'published', file_path: null, file_name: 'a.jar', file_size: 10, mime_type: null, content: null, content_html: null, created_at: '2026-10-02T00:00:00.000Z' },
+      { id: 1, public_id: OLD_VERSION, resource_id: 7, version: '1.0.0', status: 'published', file_path: null, file_name: 'a.jar', file_size: 9, mime_type: null, content: null, content_html: null, created_at: '2026-10-01T00:00:00.000Z' },
     ],
     ...overrides,
   } as Resource;
 }
 
-/** The summary is behind next/dynamic, so settle the chunk plus the fetch it starts. */
+/**
+ * The summary is statically imported; opening Updates starts its lazy V1 API
+ * chunk and the diff fetch, so settle that microtask chain before asserting.
+ */
 async function settle(): Promise<void> {
   for (let tick = 0; tick < 8; tick += 1) {
     await act(async () => {
@@ -180,5 +184,40 @@ describe('ResourceTabs version change summary', () => {
   it('keeps the author release notes next to the summary', async () => {
     await render('updates', NEW_VERSION, { versions: [] });
     expect(container.textContent).toContain('resourceTabs.noChangelog');
+  });
+
+  it('skips an unpublished newest revision and targets the newest published one', async () => {
+    const pending = { id: 3, public_id: PENDING_VERSION, resource_id: 7, version: '1.2.0', status: 'pending_review', file_path: null, file_name: 'a.jar', file_size: 11, mime_type: null, content: null, content_html: null, created_at: '2026-10-03T00:00:00.000Z' };
+    await render('updates', undefined, {
+      versions: [pending, ...resource().versions!],
+    });
+    expect(mockDiff).toHaveBeenCalledTimes(1);
+    expect(mockDiff.mock.calls[0][2]).toBe(NEW_VERSION);
+  });
+
+  it('falls back to the newest published revision when an unpublished revision is selected', async () => {
+    const pending = { id: 3, public_id: PENDING_VERSION, resource_id: 7, version: '1.2.0', status: 'pending_review', file_path: null, file_name: 'a.jar', file_size: 11, mime_type: null, content: null, content_html: null, created_at: '2026-10-03T00:00:00.000Z' };
+    await render('updates', PENDING_VERSION, {
+      versions: [pending, ...resource().versions!],
+    });
+    expect(mockDiff).toHaveBeenCalledTimes(1);
+    expect(mockDiff.mock.calls[0][2]).toBe(NEW_VERSION);
+  });
+
+  it('does not request a summary for a resource that is not publicly visible', async () => {
+    await render('updates', NEW_VERSION, { is_public: false, status: 'published' });
+    expect(mockDiff).not.toHaveBeenCalled();
+    expect(container.querySelector('[role="alert"]')).toBeNull();
+  });
+
+  it('does not request or show a retry card when only unpublished revisions exist', async () => {
+    const pending = { id: 3, public_id: PENDING_VERSION, resource_id: 7, version: '1.2.0', status: 'pending_review', file_path: null, file_name: 'a.jar', file_size: 11, mime_type: null, content: null, content_html: null, created_at: '2026-10-03T00:00:00.000Z' };
+    await render('updates', PENDING_VERSION, {
+      is_public: false,
+      status: 'pending_review',
+      versions: [pending],
+    });
+    expect(mockDiff).not.toHaveBeenCalled();
+    expect(container.querySelector('[role="alert"]')).toBeNull();
   });
 });

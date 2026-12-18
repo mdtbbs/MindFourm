@@ -435,3 +435,91 @@ describe('ResourcesV2Service RES version previews', () => {
     expect(previews.getVersionResPreviewUrl).not.toHaveBeenCalled();
   });
 });
+
+describe('ResourcesV2Service public diff projection', () => {
+  const RESOURCE_ID = '4ab5d671-8af6-4d16-8238-7b6fd4b0a240';
+  const FROM_ID = '16d81bd0-90c7-48ed-a371-a81059aaddc9';
+  const TO_ID = '26d81bd0-90c7-48ed-a371-a81059aaddc9';
+  const storedDiff = {
+    content: [{ status: 'added', content_type: 'block', internal_name: 'visible', after: { display_name: 'Visible' } }],
+    summary: { added_content: 1 },
+    manifest: [{ field: 'displayName', before: 'sentinel-manifest-name', after: null }],
+    dependencies: [{ status: 'added', kind: 'required', mod_id: 'sentinel-dependency' }],
+    files: [{ status: 'added', name: 'sentinel-file.jar', before_sha256: null, after_sha256: 'sentinel-file-sha256' }],
+    game_version: { before_min: 'sentinel-gv-before-min', after_max: 'sentinel-gv-after-max' },
+    game_version_min: 'sentinel-gv-min',
+    game_version_max: 'sentinel-gv-max',
+    content_hash: 'sentinel-content-hash',
+    structure_hash: 'sentinel-structure-hash',
+    min_supported_build: 918273645,
+    compatibility: [{ runtime: 'desktop', notes: 'sentinel-compatibility' }],
+    analysis: { before: { estimated_difficulty: 314159 } },
+    rules_json: '{"sentinel-rule-value":true}',
+    unknown_private_field: 'sentinel-unknown-value',
+    metadata: [
+      { field: 'width', before: 12, after: 24 },
+      { field: 'content_hash', before: 'sentinel-old-hash', after: 'sentinel-new-hash' },
+      { field: 'min_supported_build', before: 100, after: 146 },
+      { field: 'rules_json', before: '{"a":1}', after: '{"a":2}' },
+    ],
+  };
+
+  it('strips hashes, raw manifests, dependencies and game-version ranges from stored diffs', async () => {
+    const service = new ResourcesV2Service({} as DataSource, {} as any, {} as any, {} as any);
+    jest.spyOn(service as any, 'getPublicResource').mockResolvedValue({ entity: { id: 7, resource_kind: 'mod' } });
+    jest.spyOn(service as any, 'selectedVersion').mockImplementation(async (_resource: unknown, publicId?: string) => ({
+      id: publicId === FROM_ID ? 11 : 12,
+      public_id: publicId,
+    }));
+    jest.spyOn(service as any, 'rowsFrom').mockResolvedValue([{
+      diff_json: JSON.stringify(storedDiff), parser_version: 'parser-1', status: 'completed',
+    }]);
+
+    const result = await service.getDiff(RESOURCE_ID, 'mod', { from_version_public_id: FROM_ID, to_version_public_id: TO_ID });
+
+    expect(result.status).toBe('completed');
+    expect(result.diff).toEqual({
+      content: storedDiff.content,
+      summary: { added_content: 1 },
+      files: [{ status: 'added', name: 'sentinel-file.jar' }],
+      metadata: [{ field: 'width', before: 12, after: 24 }, { field: 'rules_json' }],
+    });
+    const serialized = JSON.stringify(result);
+    for (const sentinel of [
+      'sentinel-manifest-name', 'sentinel-dependency', 'sentinel-file-sha256',
+      'sentinel-gv-before-min', 'sentinel-gv-after-max', 'sentinel-gv-min', 'sentinel-gv-max',
+      'sentinel-content-hash', 'sentinel-structure-hash', '918273645', 'sentinel-compatibility',
+      '314159', 'sentinel-rule-value', 'sentinel-unknown-value', 'sentinel-old-hash', 'sentinel-new-hash',
+    ]) {
+      expect(serialized).not.toContain(sentinel);
+    }
+  });
+
+  it('keeps public metadata compatibility and dependency lists outside diff payloads', () => {
+    const service = new ResourcesV2Service({} as DataSource, {} as any, {} as any, {} as any);
+    const projected = (service as any).safePublicJson({
+      compatibility: ['android', 'desktop'],
+      mod: { dependencies: [{ mod_id: 'library.mod', kind: 'required', version_constraint: null }], game_versions: ['v7'] },
+      preview: { url: null, status: 'ready' },
+    }, null);
+    expect(projected).toEqual({
+      compatibility: ['android', 'desktop'],
+      mod: { dependencies: [{ mod_id: 'library.mod', kind: 'required', version_constraint: null }], game_versions: ['v7'] },
+      preview: { url: null, status: 'ready' },
+    });
+  });
+
+  it('auto-detects a diff-shaped payload and drops unknown private fields', () => {
+    const service = new ResourcesV2Service({} as DataSource, {} as any, {} as any, {} as any);
+    const projected = (service as any).safePublicJson({
+      content: [{ status: 'added', content_type: 'block', internal_name: 'visible' }],
+      manifest: [{ field: 'displayName', before: 'sentinel-secret', after: null }],
+      files: [{ status: 'added', name: 'a.jar', before_sha256: null, after_sha256: 'sentinel-sha' }],
+      unknown_private_field: 'sentinel-unknown',
+    }, null);
+    expect(projected).toEqual({
+      content: [{ status: 'added', content_type: 'block', internal_name: 'visible' }],
+      files: [{ status: 'added', name: 'a.jar' }],
+    });
+  });
+});

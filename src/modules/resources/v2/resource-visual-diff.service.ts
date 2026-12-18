@@ -121,7 +121,7 @@ export class ResourceVisualDiffService {
           to_version_public_id: to.public_id,
           status: computed.status,
           parser_version: computed.status === 'unavailable' ? null : VISUAL_DIFF_PARSER_VERSION,
-          diff: computed.diff,
+          diff: this.publicDiff(computed.diff),
           reason: computed.reason || null,
         },
       };
@@ -436,9 +436,29 @@ export class ResourceVisualDiffService {
       to_version_public_id: to.public_id,
       status: metadataOnly ? 'metadata_only' : 'completed',
       parser_version: row.parser_version || VISUAL_DIFF_PARSER_VERSION,
-      diff,
+      diff: this.publicDiff(diff),
       reason: null,
     };
+  }
+
+  /**
+   * Raw SHA-256 digests (including block config digests) are internal file
+   * fingerprints and never part of the public diff projection. Booleans such as
+   * `sha256_changed` and stored overlay keys are unaffected.
+   */
+  private publicDiff(diff: Record<string, unknown> | null): Record<string, unknown> | null {
+    if (!diff) return null;
+    const strip = (value: unknown): unknown => {
+      if (Array.isArray(value)) return value.map(strip);
+      if (!value || typeof value !== 'object') return value;
+      const output: Record<string, unknown> = {};
+      for (const [key, nested] of Object.entries(value as Record<string, unknown>)) {
+        if (/(?:^|_)sha256$/i.test(key)) continue;
+        output[key] = strip(nested);
+      }
+      return output;
+    };
+    return strip(diff) as Record<string, unknown>;
   }
 
   private payload(from: string | null, to: string | null, status: VisualDiffPayload['status'], parserVersion: string | null = null, diff: Record<string, unknown> | null = null, reason?: string): VisualDiffPayload {
