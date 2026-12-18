@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Check, Copy, Cpu, FileCode2, Globe2, Package, Search, ShieldAlert, Layers } from 'lucide-react';
+import { useI18n } from '@/i18n/provider';
 import {
   getResourceWorkbenchV2ModContents,
   getResourceWorkbenchV2ModIndex,
@@ -32,27 +33,28 @@ function asText(value: unknown): string {
   return '';
 }
 
-const DEPENDENCY_KIND_STYLES: Record<string, { label: string; cls: string }> = {
-  required: { label: '必需依赖', cls: 'bg-red-500/10 text-red-700 dark:text-red-300 border-red-500/30' },
-  optional: { label: '可选依赖', cls: 'bg-sky-500/10 text-sky-700 dark:text-sky-300 border-sky-500/30' },
-  incompatible: { label: '不兼容', cls: 'bg-amber-500/10 text-amber-700 dark:text-amber-300 border-amber-500/30' },
-  embedded: { label: '内置依赖', cls: 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border-emerald-500/30' },
+const DEPENDENCY_KIND_STYLES: Record<string, { labelKey: string; cls: string }> = {
+  required: { labelKey: 'resourceWorkbenchV2.modWorkbench.dependencyKinds.required', cls: 'bg-red-500/10 text-red-700 dark:text-red-300 border-red-500/30' },
+  optional: { labelKey: 'resourceWorkbenchV2.modWorkbench.dependencyKinds.optional', cls: 'bg-sky-500/10 text-sky-700 dark:text-sky-300 border-sky-500/30' },
+  incompatible: { labelKey: 'resourceWorkbenchV2.modWorkbench.dependencyKinds.incompatible', cls: 'bg-amber-500/10 text-amber-700 dark:text-amber-300 border-amber-500/30' },
+  embedded: { labelKey: 'resourceWorkbenchV2.modWorkbench.dependencyKinds.embedded', cls: 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border-emerald-500/30' },
 };
 
-const CONTENT_TYPE_LABELS: Record<string, string> = {
-  block: '方块',
-  item: '物品',
-  liquid: '液体',
-  unit: '单位',
-  planet: '星球',
-  techNode: '科技树',
-  status: '状态',
-  weather: '天气',
-  sector: '区块',
+const CONTENT_TYPE_KEYS: Record<string, string> = {
+  block: 'resourceWorkbenchV2.modWorkbench.contentTypes.block',
+  item: 'resourceWorkbenchV2.modWorkbench.contentTypes.item',
+  liquid: 'resourceWorkbenchV2.modWorkbench.contentTypes.liquid',
+  unit: 'resourceWorkbenchV2.modWorkbench.contentTypes.unit',
+  planet: 'resourceWorkbenchV2.modWorkbench.contentTypes.planet',
+  techNode: 'resourceWorkbenchV2.modWorkbench.contentTypes.techNode',
+  status: 'resourceWorkbenchV2.modWorkbench.contentTypes.status',
+  weather: 'resourceWorkbenchV2.modWorkbench.contentTypes.weather',
+  sector: 'resourceWorkbenchV2.modWorkbench.contentTypes.sector',
 };
 
 /**
- * Mod 专用工作台面板：提供完整 Manifest 检视、依赖分类、静态运行时审计、内容浏览器与本地化覆盖率管理。
+ * Mod workbench panel: manifest inspection, dependency classification, static
+ * runtime audit, content browser and localization coverage management.
  */
 export default function ModWorkbenchPanel({
   data,
@@ -62,6 +64,7 @@ export default function ModWorkbenchPanel({
   parserVersion,
   labels,
 }: ModWorkbenchPanelProps) {
+  const { t } = useI18n();
   const versionRef = useRef(versionPublicId);
   versionRef.current = versionPublicId;
 
@@ -76,7 +79,7 @@ export default function ModWorkbenchPanel({
   const [loadingMore, setLoadingMore] = useState(false);
   const [indexError, setIndexError] = useState('');
 
-  // 内容浏览器过滤状态
+  // Content browser filter state
   const [selectedContentType, setSelectedContentType] = useState<string>('all');
   const [contentQuery, setContentQuery] = useState('');
   const [copiedLocale, setCopiedLocale] = useState<string | null>(null);
@@ -196,15 +199,15 @@ export default function ModWorkbenchPanel({
       setCopiedLocale(loc.locale);
       window.setTimeout(() => setCopiedLocale((cur) => (cur === loc.locale ? null : cur)), 2000);
     } catch {
-      // 忽略剪贴板权限拒绝
+      // Ignore clipboard permission denials.
     }
   };
 
   const tabs: Array<{ key: ModWorkbenchTab; label: string; icon: typeof Package; badge?: number }> = [
-    { key: 'manifest', label: 'Manifest 与依赖', icon: FileCode2, badge: dependencies.length || undefined },
-    { key: 'content', label: '内容索引', icon: Layers, badge: contents.length || undefined },
-    { key: 'localization', label: '本地化覆盖', icon: Globe2, badge: localizations.length || undefined },
-    { key: 'runtime', label: '运行时与安全', icon: Cpu },
+    { key: 'manifest', label: t('resourceWorkbenchV2.modWorkbench.tabManifest'), icon: FileCode2, badge: dependencies.length || undefined },
+    { key: 'content', label: t('resourceWorkbenchV2.modWorkbench.tabContent'), icon: Layers, badge: contents.length || undefined },
+    { key: 'localization', label: t('resourceWorkbenchV2.modWorkbench.tabLocalization'), icon: Globe2, badge: localizations.length || undefined },
+    { key: 'runtime', label: t('resourceWorkbenchV2.modWorkbench.tabRuntime'), icon: Cpu },
   ];
 
   const packages = Array.isArray(javaInfo?.packages) ? javaInfo.packages.filter((v): v is string => typeof v === 'string') : [];
@@ -224,7 +227,7 @@ export default function ModWorkbenchPanel({
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--border)] px-4 py-3">
         <div className="flex flex-wrap items-center gap-2">
           <Package className="h-4 w-4 text-[var(--primary-text)]" />
-          <h3 className="font-semibold text-[var(--text)]">Mod 专用工作台</h3>
+          <h3 className="font-semibold text-[var(--text)]">{t('resourceWorkbenchV2.modWorkbench.title')}</h3>
           {runtimeType && (
             <span className="rounded bg-[var(--bg-elevated)] px-2 py-0.5 font-mono text-xs uppercase text-[var(--text-secondary)]">
               {runtimeType}
@@ -232,7 +235,7 @@ export default function ModWorkbenchPanel({
           )}
           {isHiddenClientOnly && (
             <span className="rounded border border-sky-500/30 bg-sky-500/10 px-2 py-0.5 text-xs text-sky-700 dark:text-sky-300">
-              纯客户端辅助 (hidden)
+              {t('resourceWorkbenchV2.modWorkbench.clientOnlyHidden')}
             </span>
           )}
         </div>
@@ -241,7 +244,7 @@ export default function ModWorkbenchPanel({
         </span>
       </div>
 
-      {/* 子标签切换栏 */}
+      {/* Sub-tab bar */}
       <div className="flex flex-wrap gap-1 border-b border-[var(--border)] bg-[var(--bg-elevated)]/40 px-3 py-2">
         {tabs.map((tab) => {
           const Icon = tab.icon;
@@ -282,30 +285,30 @@ export default function ModWorkbenchPanel({
                 <dd className="mt-1 font-mono text-sm text-[var(--text)]">{version || labels.unknown}</dd>
               </div>
               <div className="rounded-lg bg-[var(--bg-elevated)] p-3">
-                <dt className="text-xs text-[var(--text-muted)]">最低游戏版本 (minGameVersion)</dt>
+                <dt className="text-xs text-[var(--text-muted)]">{t('resourceWorkbenchV2.modWorkbench.minGameVersion')}</dt>
                 <dd className="mt-1 font-mono text-sm text-[var(--text)]">{minGameVersion || labels.unknown}</dd>
               </div>
               {displayName && (
                 <div className="rounded-lg bg-[var(--bg-elevated)] p-3">
-                  <dt className="text-xs text-[var(--text-muted)]">显示名称 (displayName)</dt>
+                  <dt className="text-xs text-[var(--text-muted)]">{t('resourceWorkbenchV2.modWorkbench.displayName')}</dt>
                   <dd className="mt-1 break-words text-sm text-[var(--text)]">{displayName}</dd>
                 </div>
               )}
               {author && (
                 <div className="rounded-lg bg-[var(--bg-elevated)] p-3">
-                  <dt className="text-xs text-[var(--text-muted)]">作者 (author)</dt>
+                  <dt className="text-xs text-[var(--text-muted)]">{t('resourceWorkbenchV2.author')}</dt>
                   <dd className="mt-1 break-words text-sm text-[var(--text)]">{author}</dd>
                 </div>
               )}
               {repo && (
                 <div className="rounded-lg bg-[var(--bg-elevated)] p-3">
-                  <dt className="text-xs text-[var(--text-muted)]">源码仓库 (repo)</dt>
+                  <dt className="text-xs text-[var(--text-muted)]">{t('resourceWorkbenchV2.modWorkbench.repo')}</dt>
                   <dd className="mt-1 break-all font-mono text-sm text-[var(--text)]">{repo}</dd>
                 </div>
               )}
               {subtitle && (
                 <div className="rounded-lg bg-[var(--bg-elevated)] p-3 sm:col-span-2 lg:col-span-3">
-                  <dt className="text-xs text-[var(--text-muted)]">副标题 (subtitle)</dt>
+                  <dt className="text-xs text-[var(--text-muted)]">{t('resourceWorkbenchV2.modWorkbench.subtitle')}</dt>
                   <dd className="mt-1 break-words text-sm text-[var(--text)]">{subtitle}</dd>
                 </div>
               )}
@@ -334,7 +337,7 @@ export default function ModWorkbenchPanel({
                       <li key={`${dep.kind}:${dep.mod_id}:${index}`} className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-[var(--bg-elevated)] px-3 py-2 text-sm">
                         <div className="flex flex-wrap items-center gap-2">
                           <span className={`rounded border px-2 py-0.5 text-[11px] font-medium ${style.cls}`}>
-                            {style.label}
+                            {t(style.labelKey)}
                           </span>
                           <span className="break-all font-mono text-[var(--text)]">{dep.mod_id}</span>
                         </div>
@@ -355,7 +358,7 @@ export default function ModWorkbenchPanel({
             {manifest && (
               <details className="rounded-lg border border-[var(--border)] bg-[var(--bg-elevated)]/40 p-3">
                 <summary className="cursor-pointer text-xs font-semibold text-[var(--text-secondary)]">
-                  查看完整解析后的 Manifest JSON
+                  {t('resourceWorkbenchV2.modWorkbench.viewManifestJson')}
                 </summary>
                 <pre className="mt-3 max-h-72 overflow-auto rounded bg-[var(--bg-card)] p-3 font-mono text-xs text-[var(--text-secondary)]">
                   {JSON.stringify(manifest, null, 2)}
@@ -386,7 +389,7 @@ export default function ModWorkbenchPanel({
                           : 'bg-[var(--bg-elevated)] text-[var(--text-secondary)] hover:text-[var(--text)]'
                       }`}
                     >
-                      全部 ({contents.length})
+                      {t('resourceWorkbenchV2.modWorkbench.allContent', { count: contents.length })}
                     </button>
                     {contentTypes.map(([type, count]) => (
                       <button
@@ -399,7 +402,7 @@ export default function ModWorkbenchPanel({
                             : 'bg-[var(--bg-elevated)] text-[var(--text-secondary)] hover:text-[var(--text)]'
                         }`}
                       >
-                        {CONTENT_TYPE_LABELS[type] || type} ({count})
+                        {CONTENT_TYPE_KEYS[type] ? t(CONTENT_TYPE_KEYS[type]) : type} ({count})
                       </button>
                     ))}
                   </div>
@@ -409,7 +412,7 @@ export default function ModWorkbenchPanel({
                       type="search"
                       value={contentQuery}
                       onChange={(event) => setContentQuery(event.target.value)}
-                      placeholder="按名称或描述筛选内容..."
+                      placeholder={t('resourceWorkbenchV2.modWorkbench.filterContentPlaceholder')}
                       className="h-9 w-full rounded-lg border border-[var(--border)] bg-[var(--bg-elevated)] pl-8 pr-3 text-xs text-[var(--text)] sm:w-56"
                     />
                   </label>
@@ -421,7 +424,7 @@ export default function ModWorkbenchPanel({
                       <li key={item.public_id} className="rounded-lg border border-[var(--border)] bg-[var(--bg-elevated)]/60 p-3">
                         <div className="flex flex-wrap items-center gap-2">
                           <span className="rounded bg-[var(--bg-card)] px-2 py-0.5 text-[11px] font-medium text-[var(--primary-text)]">
-                            {CONTENT_TYPE_LABELS[item.content_type] || item.content_type}
+                            {CONTENT_TYPE_KEYS[item.content_type] ? t(CONTENT_TYPE_KEYS[item.content_type]) : item.content_type}
                           </span>
                           <span className="break-all text-sm font-medium text-[var(--text)]">
                             {item.display_name || item.internal_name}
@@ -501,7 +504,7 @@ export default function ModWorkbenchPanel({
                             className="inline-flex shrink-0 items-center gap-1 rounded border border-[var(--border)] px-2 py-1 text-[11px] text-[var(--text-secondary)] hover:text-[var(--text)]"
                           >
                             {copiedLocale === item.locale ? <Check className="h-3 w-3 text-emerald-500" /> : <Copy className="h-3 w-3" />}
-                            <span>{copiedLocale === item.locale ? '已复制' : '复制缺失模板'}</span>
+                            <span>{copiedLocale === item.locale ? t('resourceWorkbenchV2.modWorkbench.copied') : t('resourceWorkbenchV2.modWorkbench.copyMissingTemplate')}</span>
                           </button>
                         </div>
                       </div>
@@ -521,19 +524,19 @@ export default function ModWorkbenchPanel({
           <div className="space-y-4">
             <dl className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
               <div className="rounded-lg bg-[var(--bg-elevated)] p-3">
-                <dt className="text-xs text-[var(--text-muted)]">运行时类型</dt>
+                <dt className="text-xs text-[var(--text-muted)]">{t('resourceWorkbenchV2.runtimeType')}</dt>
                 <dd className="mt-1 font-mono text-sm uppercase text-[var(--text)]">{runtimeType || labels.unknown}</dd>
               </div>
               <div className="rounded-lg bg-[var(--bg-elevated)] p-3">
-                <dt className="text-xs text-[var(--text-muted)]">Java 入口类</dt>
-                <dd className="mt-1 break-all font-mono text-sm text-[var(--text)]">{mainClass || '无'}</dd>
+                <dt className="text-xs text-[var(--text-muted)]">{t('resourceWorkbenchV2.javaEntrypoint')}</dt>
+                <dd className="mt-1 break-all font-mono text-sm text-[var(--text)]">{mainClass || t('resourceWorkbenchV2.modWorkbench.none')}</dd>
               </div>
               <div className="rounded-lg bg-[var(--bg-elevated)] p-3">
-                <dt className="text-xs text-[var(--text-muted)]">静态扫描包数</dt>
+                <dt className="text-xs text-[var(--text-muted)]">{t('resourceWorkbenchV2.modWorkbench.scannedPackages')}</dt>
                 <dd className="mt-1 font-mono text-sm tabular-nums text-[var(--text)]">{packages.length}</dd>
               </div>
               <div className="rounded-lg bg-[var(--bg-elevated)] p-3">
-                <dt className="text-xs text-[var(--text-muted)]">内嵌 JAR 数量</dt>
+                <dt className="text-xs text-[var(--text-muted)]">{t('resourceWorkbenchV2.modWorkbench.bundledJars')}</dt>
                 <dd className="mt-1 font-mono text-sm tabular-nums text-[var(--text)]">{bundledDepCount}</dd>
               </div>
             </dl>
@@ -542,7 +545,7 @@ export default function ModWorkbenchPanel({
               <div className="rounded-lg border border-amber-500/30 bg-amber-500/10 p-3 text-sm text-amber-800 dark:text-amber-200">
                 <div className="flex items-center gap-2 font-semibold">
                   <ShieldAlert className="h-4 w-4" />
-                  <span>检测到原生动态库 ({nativeLibraries.length})</span>
+                  <span>{t('resourceWorkbenchV2.modWorkbench.nativeLibrariesDetected', { count: nativeLibraries.length })}</span>
                 </div>
                 <ul className="mt-2 space-y-1 font-mono text-xs">
                   {nativeLibraries.map((lib) => <li key={lib} className="break-all">{lib}</li>)}
@@ -552,23 +555,23 @@ export default function ModWorkbenchPanel({
 
             <div className="grid gap-3 sm:grid-cols-2">
               <div className="rounded-lg border border-[var(--border)] p-3">
-                <h4 className="text-xs font-semibold text-[var(--text-muted)]">Mindustry API 引用 ({mindustryApis.length})</h4>
+                <h4 className="text-xs font-semibold text-[var(--text-muted)]">{t('resourceWorkbenchV2.modWorkbench.mindustryApiReferences', { count: mindustryApis.length })}</h4>
                 {mindustryApis.length > 0 ? (
                   <ul className="mt-2 max-h-48 space-y-1 overflow-auto font-mono text-xs text-[var(--text-secondary)]">
                     {mindustryApis.slice(0, 60).map((api) => <li key={api} className="break-all">{api}</li>)}
                   </ul>
                 ) : (
-                  <p className="mt-2 text-xs text-[var(--text-muted)]">未检测到直接字节码引用</p>
+                  <p className="mt-2 text-xs text-[var(--text-muted)]">{t('resourceWorkbenchV2.modWorkbench.noBytecodeReferences')}</p>
                 )}
               </div>
               <div className="rounded-lg border border-[var(--border)] p-3">
-                <h4 className="text-xs font-semibold text-[var(--text-muted)]">Arc API 引用 ({arcApis.length})</h4>
+                <h4 className="text-xs font-semibold text-[var(--text-muted)]">{t('resourceWorkbenchV2.modWorkbench.arcApiReferences', { count: arcApis.length })}</h4>
                 {arcApis.length > 0 ? (
                   <ul className="mt-2 max-h-48 space-y-1 overflow-auto font-mono text-xs text-[var(--text-secondary)]">
                     {arcApis.slice(0, 60).map((api) => <li key={api} className="break-all">{api}</li>)}
                   </ul>
                 ) : (
-                  <p className="mt-2 text-xs text-[var(--text-muted)]">未检测到直接字节码引用</p>
+                  <p className="mt-2 text-xs text-[var(--text-muted)]">{t('resourceWorkbenchV2.modWorkbench.noBytecodeReferences')}</p>
                 )}
               </div>
             </div>

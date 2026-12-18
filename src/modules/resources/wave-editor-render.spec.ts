@@ -5,6 +5,17 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { spawnedAt, payloadRows, payloadValues } from '../../../frontend/src/components/forum/resources/workbench/wave-model';
 import WaveEditor from '../../../frontend/src/components/forum/resources/workbench/wave-editor';
 
+jest.mock('@/i18n/provider', () => {
+  const { translate } = jest.requireActual('@/i18n') as { translate: (locale: string, key: string, values?: Record<string, string | number>) => string };
+  return {
+    useI18n: () => ({
+      locale: 'zh-CN',
+      t: (key: string, values?: Record<string, string | number>) => translate('zh-CN', key, values),
+      setLocale: () => undefined,
+    }),
+  };
+});
+
 describe('WaveEditor contract', () => {
   it('matches the official zero-based wave interval and waves-per-unit scaling', () => {
     const group = { begin: 2, end: 10, spacing: 2, amount: 3, scaling: 1.5, max: 5 };
@@ -56,9 +67,9 @@ describe('WaveEditor contract', () => {
     for (const field of ['shieldScaling', 'spawn', 'team', 'effect', 'payloads', 'items']) {
       expect(source).toContain(field);
     }
-    expect(source).toContain('收起高级字段');
-    expect(source).toContain('载荷');
-    expect(source).toContain('携带物品');
+    expect(source).toContain("t('editor.hideAdvanced')");
+    expect(source).toContain("t('editor.payloads')");
+    expect(source).toContain("t('editor.carriedItems')");
   });
 
   it('keeps the empty state actionable', () => {

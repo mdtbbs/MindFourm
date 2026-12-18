@@ -25,7 +25,7 @@ describe('site navigation model', () => {
 
     assertDeepEqual(
       model.primaryItems.map((item) => ({ label: item.label, href: item.href })),
-      [{ label: '首页', href: '/' }, { label: '资源中心', href: '/resources' }],
+      [{ label: 'navigation.home', href: '/' }, { label: 'navigation.resources', href: '/resources' }],
       'anonymous users should receive enabled top-level primary items only',
     );
 
@@ -35,11 +35,11 @@ describe('site navigation model', () => {
         items: group.items.map((item) => ({ label: item.label, href: item.href })),
       })),
       [{
-        label: '社区',
+        label: 'navigation.community',
         items: [
-          { label: '用户组', href: '/groups' },
-          { label: '积分排行', href: '/leaderboard' },
-          { label: '积分商店', href: '/shop' },
+          { label: 'navigation.groups', href: '/groups' },
+          { label: 'navigation.leaderboard', href: '/leaderboard' },
+          { label: 'navigation.shop', href: '/shop' },
         ],
       }],
       'anonymous users should keep configured groups with enabled child links',
@@ -49,8 +49,8 @@ describe('site navigation model', () => {
     assertDeepEqual(
       model.quickActions,
       [
-        { label: '登录', action: 'login', variant: 'primary' },
-        { label: '注册', action: 'register', variant: 'secondary' },
+        { label: 'navigation.login', action: 'login', variant: 'primary' },
+        { label: 'navigation.register', action: 'register', variant: 'secondary' },
       ],
       'anonymous users should receive login/register quick actions',
     );
@@ -76,7 +76,7 @@ describe('site navigation model', () => {
 
     assertDeepEqual(
       model.primaryItems,
-      [{ label: '首页', href: '/', icon: 'home' }],
+      [{ label: 'navigation.home', href: '/', icon: 'home' }],
       'anonymous users should not receive configured private top-level links',
     );
 
@@ -99,11 +99,11 @@ describe('site navigation model', () => {
     assertDeepEqual(
       model.personalItems,
       [
-        { label: '通知', href: '/notifications', icon: 'bell', requiresAuth: true },
-        { label: '消息', href: '/messages', icon: 'mail', requiresAuth: true },
-        { label: '好友', href: '/friends', icon: 'users', requiresAuth: true },
-        { label: '书签', href: '/bookmarks', icon: 'bookmark', requiresAuth: true },
-        { label: '设置', href: '/settings', icon: 'settings', requiresAuth: true },
+        { label: 'navigation.notifications', href: '/notifications', icon: 'bell', requiresAuth: true },
+        { label: 'navigation.messages', href: '/messages', icon: 'mail', requiresAuth: true },
+        { label: 'navigation.friends', href: '/friends', icon: 'users', requiresAuth: true },
+        { label: 'navigation.bookmarks', href: '/bookmarks', icon: 'bookmark', requiresAuth: true },
+        { label: 'navigation.settings', href: '/settings', icon: 'settings', requiresAuth: true },
       ],
       'authenticated users should receive fixed personal items with icons',
     );
@@ -111,8 +111,8 @@ describe('site navigation model', () => {
     assertDeepEqual(
       model.quickActions,
       [
-        { label: '发帖', href: '/posts/new', requiresAuth: true, variant: 'primary' },
-        { label: '提交资源', href: '/resources/submit', requiresAuth: true, variant: 'secondary' },
+        { label: 'navigation.publishDiscussion', href: '/posts/new', requiresAuth: true, variant: 'primary' },
+        { label: 'navigation.publishResource', href: '/resources/submit', requiresAuth: true, variant: 'secondary' },
       ],
       'authenticated users should receive post and resource quick actions',
     );
@@ -142,7 +142,7 @@ describe('site navigation model', () => {
 
     assertDeepEqual(
       model.primaryItems,
-      [{ label: '首页', href: '/', icon: 'home' }],
+      [{ label: 'navigation.home', href: '/', icon: 'home' }],
       'disabled feature descendants should be removed from primary items',
     );
 
@@ -157,8 +157,42 @@ describe('site navigation model', () => {
 
     assertDeepEqual(
       model.quickActions,
-      [{ label: '发帖', href: '/posts/new', requiresAuth: true, variant: 'primary' }],
+      [{ label: 'navigation.publishDiscussion', href: '/posts/new', requiresAuth: true, variant: 'primary' }],
       'resource quick action should disappear when the resources feature is disabled',
+    );
+  });
+
+  it('testTranslateResolvesShippedLabelsAndKeepsOperatorCopy', () => {
+    const model = buildSiteNavigationModel({
+      settings: {
+        top_navigation_items: JSON.stringify([
+          { type: 'link', label: '文档中心', href: '/docs' },
+          { type: 'group', label: 'navigation.community', items: [{ label: 'navigation.groups', href: '/groups' }] },
+        ]),
+      },
+      isAuthenticated: true,
+      translate: (key) => `t:${key}`,
+    });
+
+    assertDeepEqual(
+      model.primaryItems.map((item) => ({ label: item.label, href: item.href })),
+      [{ label: 't:navigation.home', href: '/' }, { label: '文档中心', href: '/docs' }],
+      'shipped labels resolve while operator copy and non-default hrefs pass through',
+    );
+    assertDeepEqual(
+      model.groups,
+      [{ label: 't:navigation.community', items: [{ label: 't:navigation.groups', href: '/groups' }] }],
+      'shipped group and child labels should resolve through the active locale',
+    );
+    assertDeepEqual(
+      model.personalItems.map((item) => item.label),
+      ['t:navigation.notifications', 't:navigation.messages', 't:navigation.friends', 't:navigation.bookmarks', 't:navigation.settings'],
+      'fixed personal labels should resolve through the active locale',
+    );
+    assertDeepEqual(
+      model.quickActions.map((item) => item.label),
+      ['t:navigation.publishDiscussion', 't:navigation.publishResource'],
+      'quick action labels should resolve through the active locale',
     );
   });
 

@@ -1022,6 +1022,39 @@
       "core_count": "Core count",
       "planet": "Planet",
       "game_modes": "Game modes"
+    },
+    "editorMoved": {
+      "schematicHint": "Blueprint editing has moved to the dedicated editor workspace. You can edit and export directly; saving to this resource still checks management permission.",
+      "openSchematic": "Open in the full schematic editor",
+      "mapHint": "Map and wave editing have moved to the dedicated editor workspace. You can edit and export directly; saving to this resource still checks management permission.",
+      "openMap": "Open in the full map editor",
+      "openWave": "Open in the wave editor"
+    },
+    "modWorkbench": {
+      "title": "Mod workbench",
+      "clientOnlyHidden": "Client-only helper (hidden)",
+      "tabManifest": "Manifest & dependencies",
+      "tabContent": "Content index",
+      "tabLocalization": "Localization coverage",
+      "tabRuntime": "Runtime & security",
+      "minGameVersion": "Minimum game version (minGameVersion)",
+      "displayName": "Display name (displayName)",
+      "repo": "Source repository (repo)",
+      "subtitle": "Subtitle (subtitle)",
+      "viewManifestJson": "View the full parsed Manifest JSON",
+      "allContent": "All ({count})",
+      "filterContentPlaceholder": "Filter content by name or description…",
+      "copyMissingTemplate": "Copy missing template",
+      "copied": "Copied",
+      "scannedPackages": "Scanned packages",
+      "bundledJars": "Bundled JARs",
+      "none": "None",
+      "nativeLibrariesDetected": "Native libraries detected ({count})",
+      "mindustryApiReferences": "Mindustry API references ({count})",
+      "arcApiReferences": "Arc API references ({count})",
+      "noBytecodeReferences": "No direct bytecode references detected",
+      "dependencyKinds": {"required": "Required dependency", "optional": "Optional dependency", "incompatible": "Incompatible", "embedded": "Bundled dependency"},
+      "contentTypes": {"block": "Block", "item": "Item", "liquid": "Liquid", "unit": "Unit", "planet": "Planet", "techNode": "Tech tree", "status": "Status", "weather": "Weather", "sector": "Sector"}
     }
   },
   "packItems": {

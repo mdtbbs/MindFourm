@@ -940,6 +940,39 @@
       "core_count": "Количество ядер",
       "planet": "Планета",
       "game_modes": "Режимы игры"
+    },
+    "editorMoved": {
+      "schematicHint": "Редактирование схем перенесено в отдельный редактор. Здесь можно редактировать и экспортировать напрямую; при сохранении в этот ресурс по-прежнему проверяются права управления.",
+      "openSchematic": "Открыть в полном редакторе схем",
+      "mapHint": "Редактирование карт и волн перенесено в отдельный редактор. Здесь можно редактировать и экспортировать напрямую; при сохранении в этот ресурс по-прежнему проверяются права управления.",
+      "openMap": "Открыть в полном редакторе карт",
+      "openWave": "Открыть в редакторе волн"
+    },
+    "modWorkbench": {
+      "title": "Мастерская модов",
+      "clientOnlyHidden": "Только клиентский помощник (скрыт)",
+      "tabManifest": "Манифест и зависимости",
+      "tabContent": "Индекс контента",
+      "tabLocalization": "Покрытие локализации",
+      "tabRuntime": "Среда выполнения и безопасность",
+      "minGameVersion": "Минимальная версия игры (minGameVersion)",
+      "displayName": "Отображаемое имя (displayName)",
+      "repo": "Репозиторий исходников (repo)",
+      "subtitle": "Подзаголовок (subtitle)",
+      "viewManifestJson": "Показать полный разобранный Manifest JSON",
+      "allContent": "Все ({count})",
+      "filterContentPlaceholder": "Фильтр контента по имени или описанию…",
+      "copyMissingTemplate": "Копировать шаблон недостающих",
+      "copied": "Скопировано",
+      "scannedPackages": "Просканированные пакеты",
+      "bundledJars": "Встроенные JAR",
+      "none": "Нет",
+      "nativeLibrariesDetected": "Обнаружены нативные библиотеки ({count})",
+      "mindustryApiReferences": "Ссылки на Mindustry API ({count})",
+      "arcApiReferences": "Ссылки на Arc API ({count})",
+      "noBytecodeReferences": "Прямые ссылки на байткод не обнаружены",
+      "dependencyKinds": {"required": "Обязательная зависимость", "optional": "Необязательная зависимость", "incompatible": "Несовместимо", "embedded": "Встроенная зависимость"},
+      "contentTypes": {"block": "Блок", "item": "Предмет", "liquid": "Жидкость", "unit": "Юнит", "planet": "Планета", "techNode": "Технология", "status": "Статус", "weather": "Погода", "sector": "Сектор"}
     }
   },
   "packItems": {
