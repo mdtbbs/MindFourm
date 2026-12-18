@@ -90,6 +90,12 @@ export const appConfig = () => ({
     relayMachineCredential: process.env.MULTIPLAYER_RELAY_MACHINE_CREDENTIAL || '',
     relayAgentIds: process.env.MULTIPLAYER_RELAY_AGENT_IDS || '',
   },
+  downloads: {
+    // Server-side salt hashing download actor keys before they enter persisted
+    // dedup keys. Dedicated DOWNLOAD_ACTOR_SALT wins; the already-required
+    // MOBILE_AUTH_REFRESH_HMAC_SECRET is the backward-compatible fallback.
+    actorSalt: process.env.DOWNLOAD_ACTOR_SALT?.trim() || process.env.MOBILE_AUTH_REFRESH_HMAC_SECRET?.trim() || '',
+  },
   cloudSaves: {
     maxBytesPerUser: parsePositiveInt(process.env.CLOUD_SAVES_MAX_BYTES_PER_USER, 524288000),
     maxFileBytes: parsePositiveInt(process.env.CLOUD_SAVES_MAX_FILE_BYTES, 52428800),

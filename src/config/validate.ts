@@ -58,6 +58,14 @@ export function collectConfigIssues(config: AppConfig): ValidationResult {
   }
   requireInProduction(mobileAuth.jwtSecret, 'MOBILE_AUTH_JWT_SECRET');
   requireInProduction(mobileAuth.refreshHmacSecret, 'MOBILE_AUTH_REFRESH_HMAC_SECRET');
+  // Download dedup keys hash actor identities with a server-side salt; the
+  // dedicated variable is preferred, otherwise MOBILE_AUTH_REFRESH_HMAC_SECRET
+  // protects existing deployments without a config change.
+  const downloadActorSalt = config.downloads?.actorSalt?.trim()
+    || process.env.DOWNLOAD_ACTOR_SALT?.trim()
+    || process.env.MOBILE_AUTH_REFRESH_HMAC_SECRET?.trim()
+    || mobileAuth.refreshHmacSecret?.trim();
+  requireInProduction(downloadActorSalt, 'DOWNLOAD_ACTOR_SALT', 'or MOBILE_AUTH_REFRESH_HMAC_SECRET');
   if (isProduction && looksLocal(mobileAuth.issuer || '')) {
     errors.push('MOBILE_AUTH_ISSUER must not point to localhost in production');
   }

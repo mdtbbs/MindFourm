@@ -3,6 +3,7 @@ import { DataSource } from 'typeorm';
 import { createHash } from 'crypto';
 import { DownloadEvent } from '@entities/download-event.entity';
 import { incrementResourceCounter } from '../resources/resource-counter.util';
+import { saltedDownloadActorKey } from '@common/utils/download-actor.util';
 
 export type GrantRecord = {
   resourceId: number;
@@ -49,8 +50,11 @@ export class DownloadGrantService implements OnModuleInit, OnModuleDestroy {
    * across application restarts. The pseudonymous key is retained for one day.
    */
   async recordGrant(record: GrantRecord, actorKey: string): Promise<boolean> {
+    // Same salted actor digest as the completion ledger: raw IP/UA never
+    // reach the dedup row, and a stored key is not reversible without the
+    // server-side salt.
     const dedupKey = createHash('sha256')
-      .update(`${record.fileId ?? `resource:${record.resourceId}`}:${actorKey}`)
+      .update(`${record.fileId ?? `resource:${record.resourceId}`}:${saltedDownloadActorKey(actorKey)}`)
       .digest('hex');
     const dedupBucket = String(Math.floor(record.grantedAt.getTime() / DownloadGrantService.DEDUP_WINDOW_MS));
 

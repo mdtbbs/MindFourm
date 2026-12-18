@@ -217,7 +217,7 @@ export default function Dashboard() {
             [english ? 'Replies' : '回复', stats?.range_metrics.replies],
             [english ? 'Resources' : '资源', stats?.range_metrics.resources],
             [english ? 'Reports' : '举报', stats?.range_metrics.reports],
-            [english ? 'Downloads' : '下载', stats?.range_metrics.downloads],
+            [english ? 'Completed downloads' : '完成下载', stats?.range_metrics.downloads],
             [english ? 'Views' : '浏览', stats?.range_metrics.views],
           ].map(([label, value], index) => (
             <div key={String(label)} className={`min-h-20 border-surface-200 px-4 py-3 ${index % 2 ? 'border-l' : ''} ${index > 1 ? 'border-t' : ''} ${index % 4 > 1 ? 'sm:border-l' : ''} ${index >= 4 ? 'sm:border-t' : ''} xl:border-t-0 ${index ? 'xl:border-l' : ''}`}>

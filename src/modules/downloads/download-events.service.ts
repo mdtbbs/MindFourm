@@ -4,6 +4,7 @@ import { Repository } from 'typeorm';
 import { createHash } from 'crypto';
 import { DownloadEvent } from '@entities/download-event.entity';
 import { isDuplicateKeyError } from '@common/utils/db-error.util';
+import { saltedDownloadActorKey } from '@common/utils/download-actor.util';
 
 export type DownloadEventInput = {
   event_type: DownloadEvent['event_type'];
@@ -50,8 +51,11 @@ export class DownloadEventsService {
    * returns `false` instead of failing the request.
    */
   async recordCompletion(event: DownloadEventInput, actorKey: string): Promise<boolean> {
+    // Salt the actor key with the server-side secret before it enters the
+    // persisted dedup key, so a leaked row plus a known IP/UA cannot be
+    // matched against guesses without the deployment secret.
     const dedupKey = createHash('sha256')
-      .update(`completed:${event.file_id ?? `resource:${event.resource_id}`}:${actorKey}`)
+      .update(`completed:${event.file_id ?? `resource:${event.resource_id}`}:${saltedDownloadActorKey(actorKey)}`)
       .digest('hex');
     const dedupBucket = String(Math.floor(event.created_at.getTime() / DownloadEventsService.DEDUP_BUCKET_MS));
     try {

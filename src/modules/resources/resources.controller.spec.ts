@@ -105,11 +105,13 @@ describe('ResourcesController internal file access', () => {
     const domain = { getForFileAccess: jest.fn().mockResolvedValue(resource), incrementDownload: jest.fn().mockResolvedValue(undefined) };
     const previews = { getResPreviewUrl: jest.fn().mockResolvedValue(null), readPreview: jest.fn().mockResolvedValue(Buffer.from('png')), supports: jest.fn().mockReturnValue(true), enqueue: jest.fn().mockResolvedValue(undefined) };
     const downloadPolicy = { assertDownloadAuthentication: jest.fn().mockResolvedValue(undefined) };
+    const logger = { warn: jest.fn(), error: jest.fn(), log: jest.fn() };
     Object.defineProperty(controller, 'resourcesService', { value: domain });
     Object.defineProperty(controller, 'resourcePreviewService', { value: previews });
     Object.defineProperty(controller, 'downloadPolicy', { value: downloadPolicy });
     Object.defineProperty(controller, 'logOperation', { value: jest.fn() });
-    return { controller, domain, previews, downloadPolicy };
+    Object.defineProperty(controller, 'logger', { value: logger });
+    return { controller, domain, previews, downloadPolicy, logger };
   }
 
   it('passes the authorized storage key to the preview reader and returns only image bytes', async () => {
@@ -180,6 +182,24 @@ describe('ResourcesController internal file access', () => {
       await Promise.resolve();
       expect(events.recordCompletion).toHaveBeenCalledTimes(1);
       expect(domain.incrementDownload).toHaveBeenCalledTimes(2);
+    } finally { await rm(folder, { recursive: true, force: true }); }
+  });
+
+  it('warns once when DownloadEventsService is not injected while streaming managed files', async () => {
+    const folder = await mkdtemp(join(tmpdir(), 'forum-download-no-events-'));
+    try {
+      const file = join(folder, 'map.msav');
+      await writeFile(file, Buffer.from('actual map bytes'));
+      const { controller, logger } = setup({ id: 12, file_path: file, file_name: 'map.msav', mime_type: 'application/octet-stream' });
+
+      for (let i = 0; i < 2; i += 1) {
+        const response = { set: jest.fn() };
+        const download = await controller.download(12, undefined, response as any, { user: null, headers: {} });
+        (download as any).getStream?.().destroy?.();
+      }
+
+      expect(logger.warn).toHaveBeenCalledTimes(1);
+      expect(logger.warn).toHaveBeenCalledWith(expect.stringContaining('DownloadEventsService'));
     } finally { await rm(folder, { recursive: true, force: true }); }
   });
 
