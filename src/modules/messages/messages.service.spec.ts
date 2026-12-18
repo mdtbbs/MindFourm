@@ -62,7 +62,7 @@ function createService(overrides: Record<string, any> = {}) {
     ...overrides.notificationsService,
   };
   const socialPolicyService = {
-    canPerform: jest.fn().mockResolvedValue(true),
+    canMessage: jest.fn().mockResolvedValue(true),
     ...overrides.socialPolicyService,
   };
   const service = new MessagesService(
@@ -342,11 +342,11 @@ describe('MessagesService.create block enforcement', () => {
     const queryRunner = createQueryRunnerMock();
     const { service, socialPolicyService } = createService({
       dataSource: { createQueryRunner: () => queryRunner },
-      socialPolicyService: { canPerform: jest.fn().mockResolvedValue(false) },
+      socialPolicyService: { canMessage: jest.fn().mockResolvedValue(false) },
     });
 
     await expect(service.create({ recipient_id: 2, content: 'hi' }, 1)).rejects.toBeInstanceOf(ForbiddenException);
-    expect(socialPolicyService.canPerform).toHaveBeenCalledWith(1, 2, 'allow_messages');
+    expect(socialPolicyService.canMessage).toHaveBeenCalledWith(1, 2);
     expect(queryRunner.manager.save).not.toHaveBeenCalled();
     expect(queryRunner.rollbackTransaction).toHaveBeenCalled();
   });

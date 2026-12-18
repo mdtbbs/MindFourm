@@ -342,8 +342,13 @@ test.describe('Threaded replies', () => {
 
     await page.goto(`/posts/${post.id}`, { waitUntil: 'domcontentloaded', timeout: 60000 });
 
-    // Both are on the page…
-    await expect(page.locator(`#reply-${rootReply}`)).toBeVisible();
+    // The initial page bounds replies to roots and advertises each branch's children.
+    const rootLookup = page.locator(`#reply-${rootReply}`);
+    await expect(rootLookup).toBeVisible();
+    await rootLookup.locator('xpath=..').getByRole('button', { name: /展开子回复/ }).click();
+
+    // Both are now on the page…
+    await expect(rootLookup).toBeVisible();
     await expect(page.locator(`#reply-${nestedReply}`)).toBeVisible();
 
     // …and the nested one is inside the root's subtree, not a sibling floor. Flat

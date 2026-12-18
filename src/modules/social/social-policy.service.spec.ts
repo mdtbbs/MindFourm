@@ -43,6 +43,27 @@ describe('SocialPolicyService', () => {
     await expect(service.canPerform(1, 9, 'allow_messages')).resolves.toBe(false);
   });
 
+  it('enforces message blocks directionally: the blocked member is refused, the blocker may write', async () => {
+    const { service, friendships, blocks, privacy } = makeService();
+    // user 9 blocked user 1.
+    blocks.exists.mockImplementation(async ({ where }: any) => (
+      where.blocker_id === 9 && where.blocked_id === 1
+    ));
+    privacy.findOneBy.mockImplementation(async ({ user_id }: any) => ({
+      user_id,
+      allow_messages: 'everyone',
+    }));
+
+    await expect(service.canMessage(1, 9)).resolves.toBe(false);
+    await expect(service.canMessage(9, 1)).resolves.toBe(true);
+    expect(friendships.exists).not.toHaveBeenCalled();
+
+    // The recipient's own privacy setting still applies to the blocker.
+    privacy.findOneBy.mockResolvedValue({ user_id: 1, allow_messages: 'friends' });
+    friendships.exists.mockResolvedValue(false);
+    await expect(service.canMessage(9, 1)).resolves.toBe(false);
+  });
+
   it('uses friends as the default and returns one bounded settings read for missing records', async () => {
     const { service, friendships, blocks, privacy } = makeService();
     privacy.findBy.mockResolvedValue([]);

@@ -10,6 +10,7 @@
 
 import { test, expect } from '../fixtures/page-objects/base.po';
 import { test as authTest, expect as authExpect } from '../fixtures/auth.fixture';
+import { testLogin } from '../helpers/content.helpers';
 
 const API_URL = process.env.PLAYWRIGHT_API_URL || 'http://127.0.0.1:4000';
 
@@ -82,12 +83,30 @@ test.describe('Search Functionality', () => {
 });
 
 test.describe('Search API', () => {
-  test('should call search endpoint', async ({ page }) => {
-    const response = await page.request.get(`${API_URL}/api/search?q=test`);
+  test('should call search endpoint', async ({ page, request }) => {
+    // Search is authenticated and audited since 63d1bbe1; anonymous callers are refused.
+    const anonymous = await request.get(`${API_URL}/api/search?q=test`);
+    expect([401, 403]).toContain(anonymous.status());
+
+    const session = await testLogin(request, 'user');
+    const response = await page.request.get(`${API_URL}/api/search?q=test`, {
+      headers: { Cookie: session.cookieHeader },
+    });
 
     expect(response.ok()).toBeTruthy();
     const data = await response.json();
-    expect(data).toHaveProperty('success');
+    expect(data).toHaveProperty('success', true);
+    expect(data.data).toEqual(expect.objectContaining({
+      data: expect.any(Array),
+      resources: expect.any(Array),
+      popular_searches: expect.any(Array),
+      pagination: expect.objectContaining({
+        page: expect.any(Number),
+        limit: expect.any(Number),
+        total: expect.any(Number),
+        totalPages: expect.any(Number),
+      }),
+    }));
   });
 
   test('should return popular searches', async ({ page }) => {

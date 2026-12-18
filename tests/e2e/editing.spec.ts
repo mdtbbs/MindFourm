@@ -74,7 +74,7 @@ authTest.describe('Editing a post', () => {
 
     const revisedTitle = `${post.title} (edited)`;
     await authenticatedPage.getByTestId('post-edit-title').fill(revisedTitle);
-    await authenticatedPage.getByTestId('post-edit-content').fill('Revised body text.');
+    await authenticatedPage.getByTestId('post-content-editor').fill('Revised body text.');
     await authenticatedPage.getByTestId('post-edit-submit').click();
 
     await authenticatedPage.waitForURL(/\/posts\/\d+$/, { timeout: 30000 });
@@ -98,7 +98,7 @@ authTest.describe('Editing a post', () => {
     });
 
     await authExpect(authenticatedPage.getByTestId('post-edit-submit')).toBeDisabled();
-    await authenticatedPage.getByTestId('post-edit-content').fill('Now it differs.');
+    await authenticatedPage.getByTestId('post-content-editor').fill('Now it differs.');
     await authExpect(authenticatedPage.getByTestId('post-edit-submit')).toBeEnabled();
   });
 
@@ -186,8 +186,12 @@ authTest.describe('Editing and deleting a reply', () => {
       timeout: 60000,
     });
 
-    authenticatedPage.once('dialog', (dialog) => dialog.accept());
     await authenticatedPage.getByTestId(`reply-delete-${replyId}`).click();
+
+    // Deletion is confirmed through the app's dialog host rather than window.confirm.
+    const confirm = authenticatedPage.getByRole('dialog');
+    await authExpect(confirm).toBeVisible();
+    await confirm.getByRole('button', { name: '确定' }).click();
 
     await authExpect(authenticatedPage.locator(`#reply-${replyId}`)).toHaveCount(0, {
       timeout: 30000,
