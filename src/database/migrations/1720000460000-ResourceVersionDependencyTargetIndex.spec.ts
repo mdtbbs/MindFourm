@@ -1,10 +1,11 @@
 import { ResourceVersionDependencyTargetIndex1720000460000 } from './1720000460000-ResourceVersionDependencyTargetIndex';
 
-function makeRunner(options: { table?: boolean; index?: boolean } = {}) {
+function makeRunner(options: { table?: boolean; index?: boolean; fk?: boolean } = {}) {
   const statements: string[] = [];
   const query = jest.fn(async (sql: string, parameters: unknown[] = []) => {
     if (sql.includes('information_schema.tables')) return options.table === false ? [] : [{ exists: 1 }];
     if (sql.includes('information_schema.statistics')) return options.index ? [{ exists: 1 }] : [];
+    if (sql.includes('information_schema.key_column_usage')) return options.fk ? [{ exists: 1 }] : [];
     if (sql.includes('information_schema.columns')) return [{ exists: 1 }];
     statements.push(sql);
     return [];
@@ -29,9 +30,15 @@ describe('ResourceVersionDependencyTargetIndex1720000460000', () => {
     expect(missing.statements).toEqual([]);
   });
 
-  it('drops the index on revert', async () => {
+  it('drops the index on revert when no foreign key relies on it', async () => {
     const { runner, statements } = makeRunner({ index: true });
     await new ResourceVersionDependencyTargetIndex1720000460000().down(runner);
     expect(statements.join('\n')).toContain('DROP INDEX `idx_rv_dependencies_target` ON `resource_version_dependencies`');
+  });
+
+  it('keeps the index on revert when a foreign key depends on target_resource_id', async () => {
+    const { runner, statements } = makeRunner({ index: true, fk: true });
+    await new ResourceVersionDependencyTargetIndex1720000460000().down(runner);
+    expect(statements.join('\n')).not.toContain('DROP INDEX');
   });
 });

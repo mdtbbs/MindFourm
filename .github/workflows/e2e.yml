@@ -24,7 +24,7 @@ concurrency:
 jobs:
   browser:
     name: ${{ (github.event_name == 'schedule' || inputs.suite == 'full') && 'Full nightly browser suite' || 'PR browser smoke' }}
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 60
     services:
       mysql:
