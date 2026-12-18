@@ -427,6 +427,9 @@ describe('ResourcesService', () => {
     const { service, defaultQb } = createService();
     await service.getList({ limit: 20 } as any, { scope: 'public', trendingOnly: true });
     expect(defaultQb.leftJoin).toHaveBeenCalledWith(expect.stringContaining("DATE_SUB(NOW(), INTERVAL 7 DAY) GROUP BY resource_id"), 'download_trend', 'download_trend.resource_id = resource.id');
+    // Pin the read-side event type: only completed events count as downloads,
+    // so reverting the SQL to `granted` must turn this assertion red.
+    expect(defaultQb.leftJoin).toHaveBeenCalledWith(expect.stringContaining("event_type = 'completed'"), 'download_trend', 'download_trend.resource_id = resource.id');
     expect(defaultQb.addSelect).toHaveBeenCalledWith(expect.stringContaining('COALESCE(download_trend.score'), 'trending_score');
     expect(defaultQb.orderBy).toHaveBeenCalledWith('trending_score', 'DESC');
   });

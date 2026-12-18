@@ -1,3 +1,4 @@
+import { createHash, createHmac } from 'crypto';
 import { DownloadGrantService } from './download-grant.service';
 import { DownloadEvent } from '@entities/download-event.entity';
 import { downloadActorKey } from '@common/utils/download-actor.util';
@@ -100,6 +101,25 @@ describe('DownloadGrantService persistence and deduplication', () => {
     await expect(service.recordGrant(record(null), 'anon:ip-hash-a')).resolves.toBe(true);
     await expect(service.recordGrant(record(null), 'anon:ip-hash-b')).resolves.toBe(true);
     expect(counts.get(7)).toBe(4);
+  });
+
+  it('salts the actor key before building the persisted grant dedup lock key', async () => {
+    const savedSalt = process.env.DOWNLOAD_ACTOR_SALT;
+    const savedMobile = process.env.MOBILE_AUTH_REFRESH_HMAC_SECRET;
+    process.env.DOWNLOAD_ACTOR_SALT = 'grant-test-salt';
+    delete process.env.MOBILE_AUTH_REFRESH_HMAC_SECRET;
+    try {
+      const { service, dedup } = setup();
+      await service.recordGrant(record(3), 'user:3');
+      const saltedActor = createHmac('sha256', 'grant-test-salt').update('user:3').digest('hex');
+      const expected = createHash('sha256').update(`30:${saltedActor}`).digest('hex');
+      expect([...dedup.keys()]).toEqual([expected]);
+      // Without the server-side salt the same (file, actor) guess does not match.
+      expect(expected).not.toBe(createHash('sha256').update('30:user:3').digest('hex'));
+    } finally {
+      if (savedSalt === undefined) delete process.env.DOWNLOAD_ACTOR_SALT; else process.env.DOWNLOAD_ACTOR_SALT = savedSalt;
+      if (savedMobile === undefined) delete process.env.MOBILE_AUTH_REFRESH_HMAC_SECRET; else process.env.MOBILE_AUTH_REFRESH_HMAC_SECRET = savedMobile;
+    }
   });
 
   it('uses a new database minute bucket after the dedup window and preserves the legacy aggregate baseline', async () => {
@@ -214,6 +234,38 @@ describe('DownloadEventsService persistence', () => {
       service.recordCompletion(completion(), gameKey),
     ]);
     expect(results.filter(Boolean)).toHaveLength(1);
+  });
+
+  it('salts the actor key before building the persisted completion dedup key', async () => {
+    const savedSalt = process.env.DOWNLOAD_ACTOR_SALT;
+    const savedMobile = process.env.MOBILE_AUTH_REFRESH_HMAC_SECRET;
+    process.env.DOWNLOAD_ACTOR_SALT = 'completion-test-salt-a';
+    delete process.env.MOBILE_AUTH_REFRESH_HMAC_SECRET;
+    try {
+      const insertA = jest.fn().mockResolvedValue(undefined);
+      const { DownloadEventsService } = await import('./download-events.service');
+      const serviceA = new DownloadEventsService({ insert: insertA } as any);
+      const at = new Date('2026-10-13T08:00:00.000Z');
+      const actorKey = downloadActorKey(null, '198.51.100.7', 'KnownBrowser/1.0');
+      await serviceA.recordCompletion(completion(at), actorKey);
+      const storedKey = insertA.mock.calls[0][0].dedup_key;
+      const expected = createHash('sha256')
+        .update(`completed:3:${createHmac('sha256', 'completion-test-salt-a').update(actorKey).digest('hex')}`)
+        .digest('hex');
+      expect(storedKey).toBe(expected);
+      expect(String(storedKey)).not.toContain('198.51.100.7');
+      // A leaked download_events row plus known IP/UA cannot be checked without the salt.
+      expect(storedKey).not.toBe(createHash('sha256').update(`completed:3:${actorKey}`).digest('hex'));
+
+      process.env.DOWNLOAD_ACTOR_SALT = 'completion-test-salt-b';
+      const insertB = jest.fn().mockResolvedValue(undefined);
+      const serviceB = new DownloadEventsService({ insert: insertB } as any);
+      await serviceB.recordCompletion(completion(at), actorKey);
+      expect(insertB.mock.calls[0][0].dedup_key).not.toBe(storedKey);
+    } finally {
+      if (savedSalt === undefined) delete process.env.DOWNLOAD_ACTOR_SALT; else process.env.DOWNLOAD_ACTOR_SALT = savedSalt;
+      if (savedMobile === undefined) delete process.env.MOBILE_AUTH_REFRESH_HMAC_SECRET; else process.env.MOBILE_AUTH_REFRESH_HMAC_SECRET = savedMobile;
+    }
   });
 
   it('propagates real insert failures instead of swallowing them as duplicates', async () => {

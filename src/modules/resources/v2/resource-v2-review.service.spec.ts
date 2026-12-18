@@ -30,7 +30,10 @@ function createHarness(options: HarnessOptions = {}) {
   const ownerId = options.ownerId ?? 10;
   // `committed` only flips to true once the transaction callback resolves, so tests can tell
   // "inside the transaction" apart from "after commit".
-  const state = { versionStatus: options.versionStatus ?? 'published', reviewEvents: 0, operationLogs: 0, committed: false };
+  const state = {
+    versionStatus: options.versionStatus ?? 'published', reviewEvents: 0, operationLogs: 0, committed: false,
+    committedInsideTransaction: [] as boolean[],
+  };
   const payload = Buffer.from('release payload');
   let transactionTail: Promise<void> = Promise.resolve();
   const managerQuery = jest.fn(async (sql: string, parameters: any[] = []) => execute(sql, parameters));
@@ -45,6 +48,12 @@ function createHarness(options: HarnessOptions = {}) {
       await previous;
       const snapshot = { ...state };
       try {
+        // Positive timing-oracle sample: while the transaction callback is
+        // running, the commit flag must still be false. If the harness ever
+        // sets `committed = true` before invoking the callback (which would
+        // make an in-transaction notification look post-commit), this records
+        // `true` and the timing test below turns red.
+        state.committedInsideTransaction.push(state.committed);
         const result = await callback(manager);
         state.committed = true;
         return result;
@@ -518,19 +527,67 @@ describe('Resource V2 RES review publication', () => {
     // `committed` only flips after the callback resolves, unlike the state counters which
     // are mutated while the callback is still running.
     expect(observed).toEqual([{ committed: true, versionStatus: 'published', reviewEvents: 1 }]);
-    // The response body must not leak the internal notification scaffolding.
+    // Positive guard on the oracle itself: the transaction really did run with
+    // `committed === false`, so the sample above can distinguish pre/post commit.
+    expect(harness.state.committedInsideTransaction).toEqual([false]);
+    // The response body must not leak the internal notification scaffolding and
+    // keeps the stable public field order.
+    expect(Object.keys(result)).toEqual([
+      'resource_public_id', 'version_public_id', 'action', 'status', 'published_at', 'recommended',
+    ]);
     expect(result).not.toHaveProperty('subscriber_notification');
     expect(result).not.toHaveProperty('notify_user_ids');
     const [resource, options] = harness.subscriptions.notifyResourceUpdate.mock.calls[0] as [any, any];
-    // `title` must come from the production SELECT, not from a mock-only column.
-    expect(harness.managerQuery).toHaveBeenCalledWith(
-      expect.stringContaining('title'), expect.anything(),
-    );
+    // `title` must come from the production SELECT, not from a mock-only column;
+    // the column-pruning mock above enforces the same constraint for the row.
     expect(harness.managerQuery.mock.calls.some(([sql]) => (
       sql.includes('FROM resources') && /SELECT[\s\S]*\btitle\b/.test(sql)
     ))).toBe(true);
     expect(resource).toMatchObject({ id: 7, user_id: 10, title: 'A Mod Release' });
     expect(options).toEqual({ deduplicationKey: `resource-version-published:${ids.version}` });
+  });
+
+  it('still returns published when subscriber notification rejects', async () => {
+    const harness = createHarness({ versionStatus: 'pending_review', staffRole: 'moderator' });
+    const warning = jest.spyOn((harness.service as any).logger, 'warn').mockImplementation(() => undefined);
+    harness.subscriptions.notifyResourceUpdate.mockRejectedValue(new Error('notification store down'));
+
+    await expect(harness.service.reviewVersion(ids.resource, ids.version, 30, { action: 'approve' }))
+      .resolves.toMatchObject({ status: 'published', action: 'approve' });
+
+    expect(harness.state.committed).toBe(true);
+    expect(warning).toHaveBeenCalledWith(expect.stringContaining('Failed to notify Resource subscribers'));
+    expect(warning).toHaveBeenCalledWith(expect.stringContaining('notification store down'));
+  });
+
+  it('does not resolve the review response until subscriber notification settles', async () => {
+    const harness = createHarness({ versionStatus: 'pending_review', staffRole: 'moderator' });
+    let release!: () => void;
+    let notifySettled = false;
+    harness.subscriptions.notifyResourceUpdate.mockImplementation(() => new Promise<void>((resolve) => {
+      release = () => { notifySettled = true; resolve(); };
+    }));
+
+    const review = harness.service.reviewVersion(ids.resource, ids.version, 30, { action: 'approve' });
+    let reviewSettled = false;
+    void review.then(() => { reviewSettled = true; }, () => { reviewSettled = true; });
+
+    for (let i = 0; i < 100 && harness.subscriptions.notifyResourceUpdate.mock.calls.length === 0; i += 1) {
+      await Promise.resolve();
+    }
+    expect(harness.subscriptions.notifyResourceUpdate).toHaveBeenCalledTimes(1);
+    // Flush the microtasks/macrotask that a fire-and-forget (`void`) call would
+    // use to return the response while the notification promise is still pending.
+    for (let i = 0; i < 8; i += 1) await Promise.resolve();
+    await new Promise<void>((resolve) => setImmediate(resolve));
+
+    expect(notifySettled).toBe(false);
+    expect(reviewSettled).toBe(false);
+
+    release();
+    await expect(review).resolves.toMatchObject({ status: 'published' });
+    expect(notifySettled).toBe(true);
+    expect(reviewSettled).toBe(true);
   });
 
   it('does not notify subscribers for reject or request_changes', async () => {

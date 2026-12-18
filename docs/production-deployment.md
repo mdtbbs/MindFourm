@@ -59,6 +59,7 @@ cp frontend/.env.local.example frontend/.env.production
 | `SETTINGS_REVALIDATE_SECRET` | 随机长密钥，前后端内部缓存刷新共用 |
 | `MFL_BASE_URL` / `MFL_API_KEY` | MindFileList 集成；不使用时保持空并关闭对应功能 |
 | `FORUM_API_KEY` | 旧自动化 API fallback；建议使用后台 External API key |
+| `DOWNLOAD_ACTOR_SALT` | 下载去重 `actorKey` 落库前的服务端 salt；未设置时回退到 `MOBILE_AUTH_REFRESH_HMAC_SECRET` |
 | `LANLINK_ENABLED` / `LANLINK_URL` | LanLink 集成开关和控制面地址 |
 | `LANLINK_LEGACY_QUICK_CODE_ENABLED` / `LANLINK_QUICK_CODE_TTL_SECONDS` | 旧版识别码兼容接口（默认关闭）及其短期有效期（默认 600 秒；一次性消费，迁移会使旧码过期） |
 | `EASYMANAGER_ENABLED` | 当前默认 `false`，除非已恢复 EasyManager |
@@ -69,6 +70,10 @@ cp frontend/.env.local.example frontend/.env.production
 
 - **grant** 用 `download_grant_dedup` 锁行做**滚动 60 秒**（同一 (file, actor) 60 秒内只授权一次）；
 - **completed** 用**自然分钟桶**（`download_events.dedup_bucket` = `floor(created_at / 60s)`）去重，不跟随 grant 的滚动窗口：同一 (file, actor) 在 10:00:59 与 10:01:01 各结束一次会落在两个桶、计两次（约 1/60 的临界重试会轻微高估）。选择自然分钟桶是因为完成写入发生在响应收尾路径上，只做一次无事务的追加插入（best-effort 遥测，失败只记 warn 不打断下载）；改真滚动窗口就要给每条完成的流加一次事务 + `SELECT ... FOR UPDATE`，成本高于它挡掉的临界重复。唯一索引 `uq_download_events_dedup_bucket` 仍保证单桶内并发回调只落一条。
+
+下载去重的 `actorKey` 在落库前用服务端 salt 做 HMAC-SHA256（`saltedDownloadActorKey`），再参与生成 `download_events.dedup_key` 与 `download_grant_dedup.dedup_key`：即使拿到其中一行并知道客户端 IP/UA，没有服务端 salt 也无法反查或穷举比对。salt 来源依次为 `DOWNLOAD_ACTOR_SALT`、`MOBILE_AUTH_REFRESH_HMAC_SECRET`（生产必需，作为未单独配置专用 salt 时的兼容回退），生产启动校验要求两者至少配置一个；开发/测试环境才使用固定的开发回退值。跨入口（Web / Public V1 / game-content / Pack / Multiplayer）仍共用 `downloadActorKey()`，同一匿名访客在同一去重窗口内只计一次。
+
+兼容旧行：不做历史数据回填。部署或轮换 salt 前的 `dedup_key` 是无 salt 摘要，保持原样即可；新旧键互不冲突，只在切换窗口内（grant 滚动 60 秒、completed 自然分钟桶）可能让同一访客多计一次，`download_grant_dedup` 行由清理任务在 1 天后删除，历史 `download_events` 行按既有保留策略留存。不要为“修正”旧行执行回填或删表。
 
 `resources.download_count` 保持**授权**口径（ADR-009「public download count is effective granted delivery」）：公开面的卡片/榜单展示的是授权次数，与仪表盘的“完成下载”不是同一个数。管理仪表盘按数据库事件聚合 downloads（completed）与 failed counts。它是业务统计数据，不包含完整客户端 IP 审计记录。
 

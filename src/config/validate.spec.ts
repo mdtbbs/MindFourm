@@ -150,6 +150,23 @@ describe('collectConfigIssues', () => {
     ]));
   });
 
+  it('requires a server-side download actor salt in production', () => {
+    const savedSalt = process.env.DOWNLOAD_ACTOR_SALT;
+    const savedMobile = process.env.MOBILE_AUTH_REFRESH_HMAC_SECRET;
+    delete process.env.DOWNLOAD_ACTOR_SALT;
+    delete process.env.MOBILE_AUTH_REFRESH_HMAC_SECRET;
+    try {
+      const { errors } = collectConfigIssues(makeConfig({
+        downloads: { actorSalt: '' },
+        mobileAuth: { refreshHmacSecret: '' },
+      }));
+      expect(errors.join(' ')).toContain('DOWNLOAD_ACTOR_SALT');
+    } finally {
+      if (savedSalt === undefined) delete process.env.DOWNLOAD_ACTOR_SALT; else process.env.DOWNLOAD_ACTOR_SALT = savedSalt;
+      if (savedMobile === undefined) delete process.env.MOBILE_AUTH_REFRESH_HMAC_SECRET; else process.env.MOBILE_AUTH_REFRESH_HMAC_SECRET = savedMobile;
+    }
+  });
+
   it('warns rather than fails when the service API key is absent', () => {
     // The guard fails closed, so a missing key breaks the endpoint but is not a
     // security hole.

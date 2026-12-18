@@ -1,4 +1,4 @@
-import { Controller, Get, Param, HttpStatus, Query, Req, Res, StreamableFile, NotFoundException, Optional } from '@nestjs/common';
+import { Controller, Get, Logger, Param, HttpStatus, Query, Req, Res, StreamableFile, NotFoundException, Optional } from '@nestjs/common';
 import { Response } from 'express';
 import * as fs from 'fs/promises';
 import * as path from 'path';
@@ -39,6 +39,9 @@ import { ResourceFileProviderService } from '../resource-file-provider.service';
 @ApiTags('v1-resources')
 @Controller('v1/resources')
 export class ResourcesV1Controller {
+  private readonly logger = new Logger(ResourcesV1Controller.name);
+  private downloadEventsMissingWarned = false;
+
   constructor(
     private readonly capabilitiesService: CapabilitiesService,
     private readonly resourceReadAdapter: ResourceReadAdapterService,
@@ -191,8 +194,10 @@ export class ResourcesV1Controller {
           platform: String(req?.headers?.['x-platform'] || '').slice(0, 40) || null,
           backend: String(target.file.storage_backend || target.file.delivery_mode || 'managed').slice(0, 32),
           created_at: new Date(),
-        }, actorKey).catch(() => undefined);
+        }, actorKey).catch((error) => this.logger.warn(`Download completion persistence failed: ${(error as Error).message}`));
       });
+    } else {
+      this.warnDownloadEventsUnavailable();
     }
     return new StreamableFile(stream);
   }
@@ -241,6 +246,12 @@ export class ResourcesV1Controller {
     }
 
     return this.toDetailDto(resource);
+  }
+
+  private warnDownloadEventsUnavailable(): void {
+    if (this.downloadEventsMissingWarned) return;
+    this.downloadEventsMissingWarned = true;
+    this.logger.warn('DownloadEventsService is not injected; completed public-v1 download events will not be recorded');
   }
 
   private async assertEnabled(): Promise<void> {

@@ -36,7 +36,7 @@ export class ResourceSubscriptionsService {
    * resource/version is actually public. `deduplicationKey` keeps a retried or re-approved
    * event from notifying the same subscriber twice.
    */
-  async notifyResourceUpdate(resource: Resource, options: { deduplicationKey?: string } = {}): Promise<void> {
+  async notifyResourceUpdate(resource: Pick<Resource, 'id' | 'user_id' | 'title'>, options: { deduplicationKey?: string } = {}): Promise<void> {
     const subscribers = await this.subscriptions.find({ where: { resource_id: resource.id, notification_level: 'all' } });
     await Promise.all(subscribers
       .filter((subscription) => subscription.user_id !== resource.user_id)

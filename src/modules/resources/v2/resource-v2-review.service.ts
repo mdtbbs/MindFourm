@@ -15,7 +15,7 @@ import { SchematicLogicIndexService } from '../schematic-logic-index.service';
 import { ResourceDiffQueueService } from './resource-diff-queue.service';
 
 type SqlExecutor = { query(sql: string, parameters?: unknown[]): Promise<any> };
-type ResourceRow = { id: number; public_id: string; user_id: number; resource_kind: string; title?: string; status?: string; is_public?: number; visibility?: string };
+type ResourceRow = { id: number; public_id: string; user_id: number; resource_kind: string; title: string; status?: string; is_public?: number; visibility?: string };
 type VersionRow = {
   id: number; public_id: string; status: string; version?: string; release_channel?: string;
   file_path?: string | null; file_name?: string | null; file_size?: number | null;
@@ -28,7 +28,7 @@ type AnalysisRunRow = { id: number; parser_version: string; findings_json: unkno
 type ReviewOutcome = {
   resource_public_id: string; version_public_id: string; action: string; status: string;
   published_at: string | null; recommended: boolean;
-  subscriber_notification: { id: number; user_id: number; title?: string } | null;
+  subscriber_notification: Pick<Resource, 'id' | 'user_id' | 'title'> | null;
   notify_user_ids: number[];
 };
 type ReviewResponse = Omit<ReviewOutcome, 'subscriber_notification' | 'notify_user_ids'>;
@@ -313,7 +313,7 @@ export class ResourceV2ReviewService {
     // re-approved version idempotent.
     if (this.subscriptions && outcome.subscriber_notification) {
       await this.subscriptions.notifyResourceUpdate(
-        outcome.subscriber_notification as Resource,
+        outcome.subscriber_notification,
         { deduplicationKey: `resource-version-published:${outcome.version_public_id}` },
       ).catch((error) => this.logger.warn(`Failed to notify Resource subscribers after version review: ${(error as Error).message}`));
     }

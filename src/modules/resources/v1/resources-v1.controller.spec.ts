@@ -305,6 +305,77 @@ describe('ResourcesV1Controller', () => {
     });
   });
 
+  it('logs a warning when a V1 completion insert fails instead of swallowing it', async () => {
+    const { EventEmitter } = await import('events');
+    const fsPromises = await import('fs/promises');
+    const path = await import('path');
+    const os = await import('os');
+    const folder = await fsPromises.mkdtemp(path.join(os.tmpdir(), 'v1-warn-'));
+    const filePath = path.join(folder, 'mod.jar');
+    await fsPromises.writeFile(filePath, Buffer.from('jar-bytes'));
+    try {
+      const capabilities = { getCapabilities: jest.fn().mockResolvedValue({ resource_read: true, resources: { download: true } }) };
+      const target = {
+        resource: { id: 7, resource_kind: 'mod', status: 'approved', is_public: 1, visibility: 'public' },
+        version: { id: 12, status: 'published' },
+        file: { id: 30, storage_backend: 'managed', availability_status: 'available', storage_key: filePath, mime_type: 'application/java-archive', original_filename: 'mod.jar' },
+      };
+      const adapter = { getPublicFileByPublicIds: jest.fn().mockResolvedValue(target), incrementDownload: jest.fn() };
+      const grants = { recordGrant: jest.fn().mockResolvedValue(true) };
+      const events = { recordCompletion: jest.fn().mockRejectedValue(new Error('db unavailable')) };
+      const controller = new ResourcesV1Controller(capabilities as any, adapter as any, undefined, undefined, grants as any, undefined, undefined, events as any);
+      const warn = jest.spyOn((controller as any).logger, 'warn').mockImplementation(() => undefined);
+
+      const response = new EventEmitter() as any;
+      response.statusCode = 200; response.writableFinished = true; response.set = jest.fn(); response.setHeader = jest.fn();
+      const stream = await controller.downloadFile('resource', 'version', 'file', response as any, { headers: {}, user: { id: 22 } });
+      response.emit('finish');
+      for (let i = 0; i < 8; i += 1) await Promise.resolve();
+      await new Promise<void>((resolve) => setImmediate(resolve));
+
+      expect(events.recordCompletion).toHaveBeenCalledTimes(1);
+      expect(warn).toHaveBeenCalledWith(expect.stringContaining('db unavailable'));
+      (stream as any).getStream?.().destroy?.();
+    } finally {
+      await fsPromises.rm(folder, { recursive: true, force: true });
+    }
+  });
+
+  it('warns once when DownloadEventsService is not injected while streaming managed files', async () => {
+    const { EventEmitter } = await import('events');
+    const fsPromises = await import('fs/promises');
+    const path = await import('path');
+    const os = await import('os');
+    const folder = await fsPromises.mkdtemp(path.join(os.tmpdir(), 'v1-no-events-'));
+    const filePath = path.join(folder, 'mod.jar');
+    await fsPromises.writeFile(filePath, Buffer.from('jar-bytes'));
+    try {
+      const capabilities = { getCapabilities: jest.fn().mockResolvedValue({ resource_read: true, resources: { download: true } }) };
+      const target = {
+        resource: { id: 7, resource_kind: 'mod', status: 'approved', is_public: 1, visibility: 'public' },
+        version: { id: 12, status: 'published' },
+        file: { id: 30, storage_backend: 'managed', availability_status: 'available', storage_key: filePath, mime_type: 'application/java-archive', original_filename: 'mod.jar' },
+      };
+      const adapter = { getPublicFileByPublicIds: jest.fn().mockResolvedValue(target), incrementDownload: jest.fn() };
+      const grants = { recordGrant: jest.fn().mockResolvedValue(true) };
+      const controller = new ResourcesV1Controller(capabilities as any, adapter as any, undefined, undefined, grants as any);
+      const warn = jest.spyOn((controller as any).logger, 'warn').mockImplementation(() => undefined);
+
+      for (let i = 0; i < 2; i += 1) {
+        const response = new EventEmitter() as any;
+        response.statusCode = 200; response.writableFinished = true; response.set = jest.fn(); response.setHeader = jest.fn();
+        const stream = await controller.downloadFile('resource', 'version', 'file', response as any, { headers: {}, user: { id: 22 } });
+        response.emit('close');
+        (stream as any).getStream?.().destroy?.();
+      }
+
+      expect(warn).toHaveBeenCalledTimes(1);
+      expect(warn).toHaveBeenCalledWith(expect.stringContaining('DownloadEventsService'));
+    } finally {
+      await fsPromises.rm(folder, { recursive: true, force: true });
+    }
+  });
+
   it('does not treat a pending file on a published version as publicly downloadable', async () => {
     const caps = { getCapabilities: jest.fn().mockResolvedValue({ resource_read: true, resources: { download: true } }) };
     const target = {

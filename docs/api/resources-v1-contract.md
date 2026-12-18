@@ -249,7 +249,7 @@ Q = P + 2 × B + (is_featured ? 2 : 0)
 - `resource-rising-v1` 使用 `0.45 × Q + 3 × ln(1 + views_7d) + 6 × ln(1 + completed_downloads_7d)`。近 7 日下载只统计 `completed` 事件。
 - `resource-bayesian-rating-v1` 使用 `B`，并排除 `rating_count = 0` 的资源。
 - `resource-newest-v1` 按 `created_at` 倒序，`score = 1 / (1 + age_days)`。
-- `resource-download-count-v1` 使用累计 `download_count`，按该数值倒序。
+- `resource-download-count-v1` 使用累计 `download_count`，按该数值倒序；该字段保持 ADR-009 的授权（`granted`）口径，不等于完成下载数（`completed`）。
 - `resource-related-v1` 从 `Q` 开始；同资源类型加 34，同主题/类别加 20，每个重合标签加 14、总加分最多 42，精选再加 3。标签先去重并转小写；`shared_tags:<tags>` 只列最多三个匹配标签。
 - `resource-taste-v1` 从 `Q` 开始。每个匹配类型加 `min(36, 18 + 8 × log2(type_weight + 1))`；类别加 `min(24, 12 + 5 × log2(category_weight + 1))`；每个匹配标签加 `10 + 3 × log2(tag_weight + 1)`，标签合计最多 44；精选加 2。偏好权重是最多 120 个最新点赞和 120 个最新收藏（去重后）的可见种子在类型、类别和标签上的出现次数。
 

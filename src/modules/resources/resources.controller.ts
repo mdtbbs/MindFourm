@@ -156,6 +156,7 @@ export async function cleanupUploadedFile(file?: Express.Multer.File): Promise<v
 @Controller('resources')
 export class ResourcesController {
   private readonly logger = new Logger(ResourcesController.name);
+  private downloadEventsMissingWarned = false;
 
   constructor(
     private readonly resourcesService: ResourcesService,
@@ -762,8 +763,16 @@ export class ResourcesController {
           client_version: null, platform: null, backend: 'managed', created_at: new Date(),
         }, actorKey).catch((error) => this.logger.warn(`Download completion persistence failed: ${(error as Error).message}`));
       });
+    } else {
+      this.warnDownloadEventsUnavailable();
     }
     return new StreamableFile(stream);
+  }
+
+  private warnDownloadEventsUnavailable(): void {
+    if (this.downloadEventsMissingWarned) return;
+    this.downloadEventsMissingWarned = true;
+    this.logger.warn('DownloadEventsService is not injected; completed web download events will not be recorded');
   }
 
   @Get(':id/versions')
