@@ -150,7 +150,21 @@ export class ExternalLanLinkQuickCodeController {
 
     const result = await this.quickCodeService.validate(body.code);
     if (!result.valid) {
+      // Every unsuccessful submission — including an expired or already used
+      // code — consumes the guess budget; only a successful redemption is free.
       await this.recordFailedAttempt(req);
+      if (result.reason === 'expired') {
+        throw new HttpException({
+          code: 'LANLINK_QUICK_CODE_EXPIRED',
+          message: 'LanLink quick code expired; generate a new code',
+        }, HttpStatus.GONE);
+      }
+      if (result.reason === 'consumed') {
+        throw new HttpException({
+          code: 'LANLINK_QUICK_CODE_ALREADY_USED',
+          message: 'LanLink quick code was already used; generate a new code',
+        }, HttpStatus.GONE);
+      }
       return { valid: false };
     }
 

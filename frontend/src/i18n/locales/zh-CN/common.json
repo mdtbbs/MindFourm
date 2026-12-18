@@ -462,6 +462,8 @@
     "INTERNAL_ERROR": "服务器出现问题，请稍后重试。",
     "PRESENCE_UNAVAILABLE": "在线状态服务暂不可用。",
     "LANLINK_QUICK_CODE_ATTEMPTS_EXCEEDED": "识别码校验失败次数过多，请稍后重试",
+    "LANLINK_QUICK_CODE_EXPIRED": "识别码已过期，请重新生成。",
+    "LANLINK_QUICK_CODE_ALREADY_USED": "识别码已被使用，请重新生成。",
     "SECURITY_DEPENDENCY_UNAVAILABLE": "安全依赖暂不可用，请稍后重试",
     "PRESENCE_CONNECTION_LIMIT_REACHED": "Presence 并发连接数已达上限",
     "SESSION_ALREADY_ACTIVE": "账号已有活跃联机会话",

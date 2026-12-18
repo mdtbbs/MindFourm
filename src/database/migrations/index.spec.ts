@@ -137,4 +137,10 @@ describe('migration registry', () => {
     expect(names).toContain('ResourcePublishedAt1720000350000');
     expect(names.indexOf('ResourceDirectUploadDrafts1720000340000')).toBeLessThan(names.indexOf('ResourcePublishedAt1720000350000'));
   });
+
+  it('registers the LanLink quick-code lifetime schema after the existing migrations', () => {
+    const names = migrations.map((migration) => migration.name);
+    expect(names).toContain('LanLinkQuickCodeLifetime1720000450000');
+    expect(names.indexOf('CreateLanLinkQuickCodes1720000012000')).toBeLessThan(names.indexOf('LanLinkQuickCodeLifetime1720000450000'));
+  });
 });

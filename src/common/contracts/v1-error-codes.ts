@@ -76,6 +76,16 @@ export const V1_ERROR_CODES: Record<string, V1ErrorCodeDefinition> = {
     defaultMessage: '识别码校验失败次数过多，请稍后重试',
     description: 'The legacy quick-code route refused further submissions after too many failed guesses from one key and client address. Successful submissions do not consume this budget.',
   },
+  LANLINK_QUICK_CODE_EXPIRED: {
+    code: 'LANLINK_QUICK_CODE_EXPIRED', httpStatus: 410, retryable: false,
+    defaultMessage: '识别码已过期，请重新生成',
+    description: 'The legacy quick code matched a stored record but its short-lived validity window elapsed. Generate a new code before retrying.',
+  },
+  LANLINK_QUICK_CODE_ALREADY_USED: {
+    code: 'LANLINK_QUICK_CODE_ALREADY_USED', httpStatus: 410, retryable: false,
+    defaultMessage: '识别码已被使用，请重新生成',
+    description: 'The legacy quick code was already consumed by its single successful validation. Each code can be redeemed once.',
+  },
   SECURITY_DEPENDENCY_UNAVAILABLE: {
     code: 'SECURITY_DEPENDENCY_UNAVAILABLE', httpStatus: 503, retryable: true,
     defaultMessage: '安全依赖暂不可用，请稍后重试',
@@ -564,6 +574,8 @@ export const V1_ERROR_PUBLIC_MESSAGES: Record<string, string> = {
   FEATURE_DISABLED: 'This feature is currently unavailable.',
   RESOURCE_UPLOAD_DISABLED: 'Resource uploads are currently unavailable.',
   LANLINK_QUICK_CODE_ATTEMPTS_EXCEEDED: 'Too many invalid quick code attempts. Please try again later.',
+  LANLINK_QUICK_CODE_EXPIRED: 'That quick code has expired. Generate a new one.',
+  LANLINK_QUICK_CODE_ALREADY_USED: 'That quick code was already used. Generate a new one.',
   SECURITY_DEPENDENCY_UNAVAILABLE: 'Security service is temporarily unavailable. Please try again later.',
   PRESENCE_CONNECTION_LIMIT_REACHED: 'Maximum concurrent presence connections reached.',
   SESSION_ALREADY_ACTIVE: 'This account already has an active multiplayer session.',

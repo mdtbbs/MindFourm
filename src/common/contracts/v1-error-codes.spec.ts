@@ -50,6 +50,11 @@ describe('V1 Error Code Registry', () => {
     ]) expect(lookupV1ErrorCode(code)).not.toBeNull();
   });
 
+  it('registers the LanLink quick-code lifetime error codes', () => {
+    expect(lookupV1ErrorCode('LANLINK_QUICK_CODE_EXPIRED')).toMatchObject({ httpStatus: 410, retryable: false });
+    expect(lookupV1ErrorCode('LANLINK_QUICK_CODE_ALREADY_USED')).toMatchObject({ httpStatus: 410, retryable: false });
+  });
+
   it('registers stable Cloud Saves API error codes', () => {
     for (const code of ['CLOUD_SAVES_DISABLED', 'SAVE_NOT_FOUND', 'SAVE_QUOTA_EXCEEDED', 'SAVE_CONFLICT',
       'SAVE_BASE_SNAPSHOT_INVALID', 'SAVE_UPLOAD_CHECKSUM_MISMATCH', 'SAVE_CURRENT_SNAPSHOT_DELETE_FORBIDDEN',

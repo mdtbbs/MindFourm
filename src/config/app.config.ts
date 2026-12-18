@@ -80,10 +80,11 @@ export const appConfig = () => ({
     enabled: process.env.LANLINK_ENABLED === 'true',
     baseUrl: process.env.LANLINK_URL || '',
     // Legacy quick-code compatibility surface. Off by default: the OAuth
-    // `resolve` path replaces it, and the legacy codes are long-lived reusable
-    // credentials without one-time/expiry semantics. A deployment has to opt
-    // in explicitly before the two external quick-code routes are reachable.
+    // `resolve` path replaces it. When a deployment opts in, codes are
+    // short-lived (quickCodeTtlSeconds) and single-use by default; existing
+    // codes issued before the lifetime migration are expired, not grandfathered.
     legacyQuickCodeEnabled: process.env.LANLINK_LEGACY_QUICK_CODE_ENABLED === 'true',
+    quickCodeTtlSeconds: parsePositiveInt(process.env.LANLINK_QUICK_CODE_TTL_SECONDS, 600),
   },
   multiplayer: {
     relayCredentialSecret: process.env.MULTIPLAYER_RELAY_CREDENTIAL_SECRET || '',

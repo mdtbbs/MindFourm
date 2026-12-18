@@ -462,6 +462,8 @@
     "INTERNAL_ERROR": "На нашей стороне произошла ошибка. Повторите позже.",
     "PRESENCE_UNAVAILABLE": "Сервис присутствия недоступен.",
     "LANLINK_QUICK_CODE_ATTEMPTS_EXCEEDED": "Too many invalid quick code attempts. Please try again later.",
+    "LANLINK_QUICK_CODE_EXPIRED": "That quick code has expired. Generate a new one.",
+    "LANLINK_QUICK_CODE_ALREADY_USED": "That quick code was already used. Generate a new one.",
     "SECURITY_DEPENDENCY_UNAVAILABLE": "Security service is temporarily unavailable. Please try again later.",
     "PRESENCE_CONNECTION_LIMIT_REACHED": "Maximum concurrent presence connections reached.",
     "SESSION_ALREADY_ACTIVE": "This account already has an active multiplayer session.",

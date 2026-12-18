@@ -1,13 +1,22 @@
 import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
+import { ConfigService } from '@nestjs/config';
 import { randomBytes, createHash } from 'crypto';
-import { Repository } from 'typeorm';
+import { IsNull, MoreThan, Repository } from 'typeorm';
 import { LanLinkQuickCode } from '@entities/lanlink-quick-code.entity';
 import { User } from '@entities/user.entity';
 
 const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const CODE_PREFIX = 'LL';
 const CODE_LENGTH = 8;
+
+export const DEFAULT_QUICK_CODE_TTL_SECONDS = 600;
+
+export type LanLinkQuickCodeFailureReason = 'invalid' | 'expired' | 'consumed';
+
+export type LanLinkQuickCodeValidationResult =
+  | { valid: true; user: User; code: LanLinkQuickCodeStatus }
+  | { valid: false; reason: LanLinkQuickCodeFailureReason };
 
 export interface LanLinkQuickCodeStatus {
   enabled: boolean;
@@ -17,6 +26,8 @@ export interface LanLinkQuickCodeStatus {
   rotated_at: Date | null;
   last_used_at: Date | null;
   use_count: number;
+  expires_at: Date | null;
+  consumed_at: Date | null;
 }
 
 export interface LanLinkQuickCodeWithRaw {
@@ -31,6 +42,7 @@ export class LanLinkQuickCodeService {
     private codeRepository: Repository<LanLinkQuickCode>,
     @InjectRepository(User)
     private userRepository: Repository<User>,
+    private config: ConfigService,
   ) {}
 
   async getUserStatus(userId: number): Promise<User | null> {
@@ -71,6 +83,8 @@ export class LanLinkQuickCodeService {
     record.rotated_at = existing ? now : null;
     record.last_used_at = null;
     record.use_count = 0;
+    record.expires_at = new Date(now.getTime() + this.ttlSeconds() * 1000);
+    record.consumed_at = null;
 
     const saved = await this.codeRepository.save(record);
     return { code: rawCode, status: this.toStatus(saved) };
@@ -84,27 +98,92 @@ export class LanLinkQuickCodeService {
     return this.toStatus(saved);
   }
 
-  async validate(rawCode: string): Promise<{ valid: false } | { valid: true; user: User; code: LanLinkQuickCodeStatus }> {
+  /**
+   * Validate and redeem a quick code exactly once.
+   *
+   * The read classifies the failure for callers, while redemption itself is a
+   * single conditional UPDATE that only matches an active, unconsumed,
+   * unexpired row. Two concurrent requests can both pass the read, but only
+   * one can match `consumed_at IS NULL`; the loser sees `affected = 0`,
+   * re-reads the row and reports `consumed` (or `expired` if the boundary
+   * passed in between). Codes have a NULL `expires_at` only when they predate
+   * the lifetime migration; that state is treated as expired, never as
+   * "never expires".
+   */
+  async validate(rawCode: string): Promise<LanLinkQuickCodeValidationResult> {
     const normalized = this.normalizeCode(rawCode);
-    if (!normalized) return { valid: false };
+    if (!normalized) return { valid: false, reason: 'invalid' };
 
+    const codeHash = this.hashCode(normalized);
     const record = await this.codeRepository.findOne({
-      where: { code_hash: this.hashCode(normalized), enabled: true },
+      where: { code_hash: codeHash },
       relations: ['user'],
     });
-    if (!record || !record.user) return { valid: false };
+    if (!record || !record.user) return { valid: false, reason: 'invalid' };
 
-    record.last_used_at = new Date();
-    record.use_count = (record.use_count || 0) + 1;
-    const saved = await this.codeRepository.save(record);
+    const now = new Date();
+    const failure = this.classify(record, now);
+    if (failure) return { valid: false, reason: failure };
 
-    return { valid: true, user: saved.user, code: this.toStatus(saved) };
+    const consumedAt = now;
+    const useCount = (record.use_count || 0) + 1;
+    const result = await this.codeRepository.update(
+      {
+        id: record.id,
+        code_hash: codeHash,
+        enabled: true,
+        consumed_at: IsNull(),
+        expires_at: MoreThan(consumedAt),
+      },
+      {
+        enabled: false,
+        consumed_at: consumedAt,
+        last_used_at: consumedAt,
+        use_count: useCount,
+      },
+    );
+
+    if (!result.affected) {
+      const latest = await this.codeRepository.findOne({ where: { id: record.id } });
+      const raceFailure = latest ? this.classify(latest, consumedAt) : null;
+      return { valid: false, reason: raceFailure ?? 'invalid' };
+    }
+
+    return {
+      valid: true,
+      user: record.user,
+      code: this.toStatus({
+        ...record,
+        enabled: false,
+        consumed_at: consumedAt,
+        last_used_at: consumedAt,
+        use_count: useCount,
+      }),
+    };
   }
 
   normalizeCode(value: string): string {
     const text = String(value || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
     if (!text.startsWith(CODE_PREFIX) || text.length !== CODE_PREFIX.length + CODE_LENGTH) return '';
     return `${CODE_PREFIX}-${text.slice(2, 6)}-${text.slice(6)}`;
+  }
+
+  private classify(
+    record: Pick<LanLinkQuickCode, 'enabled' | 'expires_at' | 'consumed_at'>,
+    now: Date,
+  ): LanLinkQuickCodeFailureReason | null {
+    if (record.consumed_at) return 'consumed';
+    if (!record.enabled) return 'invalid';
+    if (!record.expires_at || record.expires_at.getTime() <= now.getTime()) return 'expired';
+    return null;
+  }
+
+  private ttlSeconds(): number {
+    const configured = this.config?.get<number>('lanlink.quickCodeTtlSeconds');
+    if (typeof configured === 'number' && Number.isFinite(configured) && configured > 0) {
+      return configured;
+    }
+    return DEFAULT_QUICK_CODE_TTL_SECONDS;
   }
 
   private async generateUniqueCode(): Promise<string> {
@@ -142,6 +221,8 @@ export class LanLinkQuickCodeService {
       rotated_at: record.rotated_at,
       last_used_at: record.last_used_at,
       use_count: record.use_count,
+      expires_at: record.expires_at ?? null,
+      consumed_at: record.consumed_at ?? null,
     };
   }
 }

@@ -60,6 +60,7 @@ cp frontend/.env.local.example frontend/.env.production
 | `MFL_BASE_URL` / `MFL_API_KEY` | MindFileList 集成；不使用时保持空并关闭对应功能 |
 | `FORUM_API_KEY` | 旧自动化 API fallback；建议使用后台 External API key |
 | `LANLINK_ENABLED` / `LANLINK_URL` | LanLink 集成开关和控制面地址 |
+| `LANLINK_LEGACY_QUICK_CODE_ENABLED` / `LANLINK_QUICK_CODE_TTL_SECONDS` | 旧版识别码兼容接口（默认关闭）及其短期有效期（默认 600 秒；一次性消费，迁移会使旧码过期） |
 | `EASYMANAGER_ENABLED` | 当前默认 `false`，除非已恢复 EasyManager |
 
 `download_events` 保存 requested、granted、started、completed、failed 生命周期事件。`granted` 只表示授权：用户可见的“完成下载数”一律统计 `completed`（文件流成功结束），断流、读错误或非 2xx 响应不计完成。

@@ -2,7 +2,7 @@
 
 > Repository-side reference for separately approved server integrations. This guide is not linked or served from the third-party Public Client Developer Center.
 
-**更新时间：**2026-10-14 · **状态：**M1 已实现。本文介绍机器人和第三方服务如何通过 API Key 调用论坛，并在已授权的 scope 范围内代指定用户发帖、回复、审核和管理资源。LanLink 身份接口与 Agent 机器接口属于私有基础设施，不属于第三方客户端接入范围（见文末）。
+**更新时间：**2026-12-18 · **状态：**M1 已实现。本文介绍机器人和第三方服务如何通过 API Key 调用论坛，并在已授权的 scope 范围内代指定用户发帖、回复、审核和管理资源。LanLink 身份接口与 Agent 机器接口属于私有基础设施，不属于第三方客户端接入范围（见文末）。
 
 ## 设计目标
 
@@ -147,9 +147,12 @@ Authorization: Bearer <external-api-key>
 - 部署方将 `LANLINK_LEGACY_QUICK_CODE_ENABLED` 设为 `true`（默认 `false`）。未开启时路由返回 `403 LANLINK_LEGACY_QUICK_CODE_DISABLED`，且不会读取任何用户身份。
 - key 精确持有 `lanlink:legacy_quick_code`，且不带任何通配授权。该 scope 与 `lanlink:auth` 相互独立：持有 OAuth 专用 scope 不会自动解锁旧接口。
 - 响应只包含 LanLink 控制面实际读取的身份字段（`id`、`mindauth_id`、`username`、`avatar_url`、`role`、`phone_verified`）与 `code.token_version`。`email`、`phone_verified_at` 及使用计数不在响应中。
-- 失败猜测按 key 与来源地址计预算（600 秒内 20 次），仅失败计入；成功调用不消耗预算。
+- 识别码是短期、一次性凭据。生成（或重置）时写入 `expires_at`，有效期由 `LANLINK_QUICK_CODE_TTL_SECONDS` 控制（正整数秒，默认 `600`）；首次成功校验在同一条条件 `UPDATE` 中写入 `consumed_at` 并停用该码。并发校验最多一个成功，其余请求收到“已使用”错误。
+- 过期识别码返回 `410 LANLINK_QUICK_CODE_EXPIRED`，已使用识别码返回 `410 LANLINK_QUICK_CODE_ALREADY_USED`；错误响应不含识别码、key 或用户字段。未知或已停用识别码仍返回 `{ "valid": false }`。
+- 失败猜测按 key 与来源地址计预算（600 秒内 20 次）；所有未成功的校验（含未知、已停用、过期、已使用）都计入失败预算，仅成功消费不计入。
+- 迁移 `LanLinkQuickCodeLifetime1720000450000` 新增 `expires_at`、`consumed_at` 两列，并把迁移前已有记录的 `expires_at` 回填为 `created_at`（立即过期）。旧的长效识别码不会被继承；部署后用户需要重新生成识别码。
 
-**已知限制（Needs Verification）：** 当前识别码在轮换前长期有效，没有短期/一次性语义。需要短期、一次性凭证的部署应使用 MindAuth OAuth 解析路径（`POST /api/external/v1/lanlink/oauth/resolve`），不要依赖旧接口补齐这些语义。
+**已知限制：** 旧版 quick-code 仍是默认关闭的兼容面，无法提供 OAuth resolve 的 MindAuth token 绑定与 scope 校验。由于识别码一次性消费，成功响应在网络中丢失后该码不能重放，只能重新生成；迁移时会强制所有旧识别码过期。需要短期、一次性凭证且不希望依赖 legacy flag 的部署应使用 MindAuth OAuth 解析路径（`POST /api/external/v1/lanlink/oauth/resolve`）。
 
 ---
 
@@ -215,6 +218,8 @@ External API Key 仅用于获准的服务端集成。Public Client、浏览器�
 | `EXTERNAL_API_RATE_LIMITED` | 429 | Key 限流超限 |
 | `LANLINK_LEGACY_QUICK_CODE_DISABLED` | 403 | 旧版识别码接口未在部署中开启 |
 | `LANLINK_QUICK_CODE_ATTEMPTS_EXCEEDED` | 429 | 识别码失败尝试超预算 |
+| `LANLINK_QUICK_CODE_EXPIRED` | 410 | 识别码已超过有效期，须重新生成 |
+| `LANLINK_QUICK_CODE_ALREADY_USED` | 410 | 识别码已被成功使用（一次性），不能重放 |
 | `SECURITY_DEPENDENCY_UNAVAILABLE` | 503 | 认证敏感路由的限流依赖不可用，未执行验证 |
 | `EXTERNAL_API_IMPERSONATION_DENIED` | 403 | 没有指定用户代发权限 |
 | `EXTERNAL_API_ACTOR_REQUIRED` | 400 | 没有指定用户，也没有默认用户 |

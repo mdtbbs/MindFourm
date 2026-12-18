@@ -29,6 +29,7 @@ const legacyUser = {
 
 function createController(options: {
   valid?: boolean;
+  invalidReason?: 'invalid' | 'expired' | 'consumed';
   user?: any;
   counter?: number;
   strictCounter?: () => Promise<number>;
@@ -37,7 +38,7 @@ function createController(options: {
   const quickCodeService = {
     validate: jest.fn().mockResolvedValue(
       options.valid === false
-        ? { valid: false }
+        ? { valid: false, reason: options.invalidReason ?? 'invalid' }
         : {
           valid: true,
           user: options.user ?? legacyUser,
@@ -102,6 +103,34 @@ describe('ExternalLanLinkQuickCodeController response minimisation', () => {
   it('reports an invalid code without leaking whether a user exists', async () => {
     const { controller, request } = createController({ valid: false });
     await expect(controller.validate({ code: 'LL-XXXX-XXXX' }, request)).resolves.toEqual({ valid: false });
+  });
+
+  it('returns a stable 410 code for expired quick codes and charges the failure budget', async () => {
+    const { controller, request, redis } = createController({ valid: false, invalidReason: 'expired' });
+    try {
+      await controller.validate({ code: 'LL-ABCD-EFGH' }, request);
+      throw new Error('expected rejection');
+    } catch (error: any) {
+      expect(error).toBeInstanceOf(HttpException);
+      expect(error.response.code).toBe('LANLINK_QUICK_CODE_EXPIRED');
+      expect(error.response.message).not.toContain('LL-ABCD-EFGH');
+      expect(error.getStatus()).toBe(410);
+    }
+    expect(redis.incrementFixedWindowStrict).toHaveBeenCalledTimes(1);
+  });
+
+  it('returns a stable 410 code when a one-time code was already consumed', async () => {
+    const { controller, request, redis } = createController({ valid: false, invalidReason: 'consumed' });
+    try {
+      await controller.validate({ code: 'LL-ABCD-EFGH' }, request);
+      throw new Error('expected rejection');
+    } catch (error: any) {
+      expect(error).toBeInstanceOf(HttpException);
+      expect(error.response.code).toBe('LANLINK_QUICK_CODE_ALREADY_USED');
+      expect(error.response.message).not.toContain('LL-ABCD-EFGH');
+      expect(error.getStatus()).toBe(410);
+    }
+    expect(redis.incrementFixedWindowStrict).toHaveBeenCalledTimes(1);
   });
 });
 
